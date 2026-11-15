@@ -1,0 +1,18 @@
+# Your settings
+.env
+
+# Your Pi config (from pi/agent.example), its working copies and reviews, and
+# per-project session transcripts
+pi/agent/
+pi/agent.prev/
+pi/pending/
+pi/unapplied/
+pi/sessions/
+
+# Default (empty) workspace mount when PI_WORKSPACE is unset
+pi/workspace/*
+!pi/workspace/.gitkeep
+
+# OS / IDE
+.DS_Store
+.vscode/

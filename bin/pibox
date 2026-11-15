@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# pibox: run the sandboxed Pi agent on one project.
+#
+#   pibox [PROJECT_DIR] [PI_ARGS...]
+#
+# PROJECT_DIR defaults to the current directory and must be a git repo. Extra
+# arguments go to Pi. Configuration comes from the environment, then from
+# pibox's .env (read as data, never executed). See README for each setting.
+#
+# Pi works on a copy of its config dir (pi/agent). When it exits, anything it
+# changed there is shown to you, and kept only if you say so (README, "Config
+# changes need your approval").
+set -euo pipefail
+
+root="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P)"
+agent="$root/pi/agent"
+pending="$root/pi/pending"
+unapplied="$root/pi/unapplied"
+
+die() {
+  echo "pibox: $*" >&2
+  exit 1
+}
+
+# A setting from the environment, else from .env, else empty.
+cfg() {
+  if [[ -n "${!1:-}" ]]; then
+    printf '%s\n' "${!1}"
+  elif [[ -f "$root/.env" ]]; then
+    sed -n "s/^$1=//p" "$root/.env" | tail -1
+  fi
+}
+
+# A path setting, resolved against the pibox checkout when relative.
+cfg_path() {
+  local value
+  value="$(cfg "$1")"
+  value="${value:-$2}"
+  [[ "$value" == /* ]] || value="$root/$value"
+  printf '%s\n' "$value"
+}
+
+# --- Reviewing Pi's config changes --------------------------------------------
+# Credentials Pi saves. A review says whether they changed, never shows them.
+secret_files=(auth.json mcp-auth.json)
+
+# Show what a session changed in Pi's config and ask whether to keep it. $1 is
+# a pending dir: base/ is pi/agent as the session started, agent/ is what the
+# session left.
+review() {
+  local dir="$1" base="$1/base" new="$1/agent" bad="" answer="" f
+  local name="${dir##*/}"
+
+  # Rejected without a diff: a new or changed symlink could point anywhere on
+  # the host, and a fifo or socket could hang the diff.
+  while IFS= read -r -d '' f; do
+    f="${f#"$new"/}"
+    if [[ -L "$new/$f" ]]; then
+      [[ -L "$base/$f" && "$(readlink "$base/$f")" == "$(readlink "$new/$f")" ]] && continue
+      bad+="  $f -> $(readlink "$new/$f")"$'\n'
+    else
+      bad+="  $f (not a regular file)"$'\n'
+    fi
+  done < <(find "$new" ! -type f ! -type d -print0)
+  if [[ -n "$bad" ]]; then
+    mkdir -p "$unapplied"
+    mv "$dir" "$unapplied/"
+    {
+      echo "pibox: the session left links or special files in Pi's config, which pibox never applies:"
+      printf '%s' "$bad" | cat -v
+      echo "pibox: none of the session's config changes were kept. They're in pi/unapplied/$name for you to inspect."
+    } >&2
+    return 0
+  fi
+
+  if diff -rq "$base" "$new" >/dev/null 2>&1; then
+    rm -rf "$dir"
+    return 0
+  fi
+
+  # cat -v shows control characters as text, so escape sequences in what Pi
+  # wrote can't hide lines or redraw the prompt.
+  echo "pibox: the session changed Pi's config (pi/agent):" >&2
+  {
+    for f in "${secret_files[@]}"; do
+      [[ -e "$base/$f" || -e "$new/$f" ]] || continue
+      cmp -s "$base/$f" "$new/$f" 2>/dev/null ||
+        echo "$f changed (credentials; contents not shown)"
+    done
+    local excludes=()
+    for f in "${secret_files[@]}"; do excludes+=(-x "$f"); done
+    (cd "$dir" && diff -ruN "${excludes[@]}" base agent) || true
+  } | cat -v | if command -v less >/dev/null; then less -FX; else cat; fi
+
+  if [[ ! -t 0 ]] || ! read -r -p "Keep these changes to Pi's config? [y/N] " answer; then
+    echo >&2
+    echo "pibox: not reviewed; pibox will ask again at the next launch." >&2
+    return 0
+  fi
+  case "$answer" in
+    [yY]*)
+      if ! diff -rq "$base" "$agent" >/dev/null 2>&1; then
+        mkdir -p "$unapplied"
+        mv "$dir" "$unapplied/"
+        echo "pibox: pi/agent changed during this session (another session?), so these changes weren't applied. They're in pi/unapplied/$name/agent: copy over what you want by hand." >&2
+        return 0
+      fi
+      rm -rf "$agent.prev"
+      mv "$agent" "$agent.prev"
+      mv "$new" "$agent"
+      rm -rf "$dir"
+      echo "pibox: kept. The previous config is in pi/agent.prev." >&2
+      ;;
+    *)
+      rm -rf "$dir"
+      echo "pibox: discarded." >&2
+      ;;
+  esac
+}
+
+# --- The project ------------------------------------------------------------
+ws="$(realpath -e "${1:-$PWD}" 2>/dev/null)" || die "no such directory: ${1:-$PWD}"
+[[ -d "$ws" ]] || die "not a directory: $ws"
+case "$ws" in
+  / | /home | "$HOME") die "refusing to mount $ws" ;;
+esac
+# pibox's own files run on the host (the launcher, the backend hook named in
+# .env), so Pi must never get write access to them.
+case "$ws/" in
+  "$root"/*) die "refusing to mount $ws: it is pibox itself, or inside it" ;;
+esac
+case "$root/" in
+  "$ws"/*) die "refusing to mount $ws: it contains pibox ($root)" ;;
+esac
+# .git is mounted read-only: hooks or a core.fsmonitor the agent left in there
+# would run on the host the next time you ran git. No .git means Docker would
+# create a root-owned one, so require a repo.
+[[ -e "$ws/.git" ]] || die "$ws is not a git repo; git init and commit first"
+[[ $# -gt 0 ]] && shift
+
+# --- Configuration ----------------------------------------------------------
+read -ra docker <<<"$(cfg PIBOX_DOCKER)"
+[[ ${#docker[@]} -gt 0 ]] || docker=(docker)
+network="$(cfg PIBOX_NETWORK)"
+network="${network:-pibox-sandbox}"
+models_config="$(cfg_path PIBOX_MODELS_CONFIG pi/defaults/models.json)"
+mcp_config="$(cfg_path PIBOX_MCP_CONFIG pi/defaults/mcp.json)"
+instructions="$(cfg_path PIBOX_INSTRUCTIONS pi/defaults/APPEND_SYSTEM.md)"
+backend="$(cfg PIBOX_BACKEND)"
+model="$(cfg PIBOX_MODEL)"
+
+# Mounting a missing file makes Docker create a root-owned directory there.
+[[ -f "$models_config" ]] || die "PIBOX_MODELS_CONFIG is not a file: $models_config"
+[[ -f "$mcp_config" ]] || die "PIBOX_MCP_CONFIG is not a file: $mcp_config"
+[[ -f "$instructions" ]] || die "PIBOX_INSTRUCTIONS is not a file: $instructions"
+
+# --- The sandbox network: refuse to start unless it is closed ---------------
+"${docker[@]}" network inspect "$network" >/dev/null 2>&1 ||
+  die "network $network not found; create it first (README, \"Sandbox network\")"
+[[ "$("${docker[@]}" network inspect -f '{{.Internal}}' "$network")" == true ]] ||
+  die "network $network is not --internal, so it has a route off the host; refusing to start"
+[[ "$("${docker[@]}" network inspect -f '{{index .Options "com.docker.network.bridge.inhibit_ipv4"}}' "$network")" == true ]] ||
+  die "network $network lacks inhibit_ipv4, so containers can reach host services; refusing to start"
+
+# --- Pi's config dir ----------------------------------------------------------
+[[ -L "$agent" ]] && die "pi/agent is a symlink; refusing to start"
+if [[ ! -e "$agent" ]]; then
+  cp -R "$root/pi/agent.example" "$agent"
+  echo "pibox: created pi/agent from pi/agent.example (see pi/agent/README.md)" >&2
+fi
+# Mount points for the backend's read-only files. Pi only ever sees the
+# backend's copies, but if these are missing Docker creates them as root.
+for f in models.json mcp.json APPEND_SYSTEM.md; do
+  [[ -L "$agent/$f" ]] && die "pi/agent/$f is a symlink; refusing to start"
+  [[ -e "$agent/$f" ]] || cp "$root/pi/defaults/$f" "$agent/$f"
+done
+
+# Changes an earlier session left unreviewed (it crashed, or its terminal
+# closed). Ones whose pibox is still running belong to a live session.
+for dir in "$pending"/*/; do
+  [[ -d "$dir" ]] || continue
+  dir="${dir%/}"
+  pid="$(cat "$dir/pid" 2>/dev/null || true)"
+  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && continue
+  [[ -t 0 ]] || die "an earlier session's config changes are unreviewed ($dir); run pibox in a terminal to review them"
+  echo "pibox: an earlier session ended before its config changes were reviewed." >&2
+  review "$dir"
+done
+
+# This session's working copy of the config, plus the base to diff it against.
+mkdir -p "$pending"
+session="$(mktemp -d "$pending/XXXXXX")"
+echo $$ >"$session/pid"
+cp -a "$agent" "$session/base"
+cp -a "$agent" "$session/agent"
+
+# Sessions: one dir per project, so /resume never mixes projects.
+sessions="$root/pi/sessions/$(basename "$ws")-$(printf '%s' "$ws" | sha256sum | cut -c1-8)"
+mkdir -p "$sessions"
+
+# --- When Pi exits: stop the backend, then review config changes ------------
+on_exit() {
+  if [[ -n "$backend" ]]; then
+    echo "pibox: stopping backend..." >&2
+    "$backend" down >/dev/null 2>&1 || echo "pibox: '$backend down' failed" >&2
+  fi
+  if [[ -d "$session" ]]; then
+    review "$session"
+  fi
+}
+trap on_exit EXIT
+trap 'exit 130' INT TERM HUP
+
+# --- The backend: optional lifecycle hook for the model server --------------
+# `$PIBOX_BACKEND up` starts what Pi needs and prints the model to start on
+# (provider/id) as its last stdout line; `down` runs when Pi exits.
+# PIBOX_MODEL, when set, wins over the backend's answer.
+if [[ -n "$backend" ]]; then
+  [[ -x "$backend" ]] || die "PIBOX_BACKEND is not executable: $backend"
+  export PIBOX_DOCKER="${docker[*]}"
+  out="$("$backend" up)" || die "backend failed to start ($backend up)"
+  [[ -n "$model" ]] || model="$(tail -n1 <<<"$out")"
+fi
+
+pi_args=()
+[[ -n "$model" ]] && pi_args=(--model "$model")
+
+# --- Run ----------------------------------------------------------------------
+# Not exec: the EXIT trap has to run after Pi exits.
+HOST_UID="$(id -u)" HOST_GID="$(id -g)" \
+  PI_WORKSPACE="$ws" PIBOX_NETWORK="$network" PIBOX_AGENT_DIR="$session/agent" \
+  PIBOX_MODELS_CONFIG="$models_config" PIBOX_MCP_CONFIG="$mcp_config" \
+  PIBOX_INSTRUCTIONS="$instructions" \
+  "${docker[@]}" compose -f "$root/docker-compose.yml" run --rm \
+  -v "$ws/.git:/workspace/.git:ro" \
+  -v "$sessions:/pi-sessions" -e PI_CODING_AGENT_SESSION_DIR=/pi-sessions \
+  pi "${pi_args[@]}" "$@"
