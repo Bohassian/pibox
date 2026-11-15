@@ -7,6 +7,10 @@
 # arguments go to Pi. Configuration comes from the environment, then from
 # pibox's .env (read as data, never executed). See README for each setting.
 #
+# Pi's models, MCP servers and gateway routes come from the backend dir
+# (backend/, or PIBOX_BACKEND_DIR). Model and MCP servers run on their own;
+# pibox starts only Pi and its gateway.
+#
 # Pi works on a copy of its config dir (pi/agent). When it exits, anything it
 # changed there is shown to you, and kept only if you say so (README, "Config
 # changes need your approval").
@@ -22,22 +26,51 @@ die() {
   exit 1
 }
 
-# A setting from the environment, else from .env, else empty.
+# A setting from the environment, else from .env, else empty. In .env, one
+# pair of surrounding quotes is removed, as Docker Compose does.
 cfg() {
+  local value
   if [[ -n "${!1:-}" ]]; then
     printf '%s\n' "${!1}"
   elif [[ -f "$root/.env" ]]; then
-    sed -n "s/^$1=//p" "$root/.env" | tail -1
+    value="$(sed -n "s/^$1=//p" "$root/.env" | tail -1)"
+    case "$value" in
+      \"*\" | \'*\') value="${value:1:${#value}-2}" ;;
+    esac
+    printf '%s\n' "$value"
   fi
 }
 
-# A path setting, resolved against the pibox checkout when relative.
-cfg_path() {
-  local value
-  value="$(cfg "$1")"
-  value="${value:-$2}"
-  [[ "$value" == /* ]] || value="$root/$value"
-  printf '%s\n' "$value"
+# Refuse a project folder that is, contains or sits inside $1: files there run
+# on the host or configure every session, so Pi must never get write access.
+guard_overlap() {
+  case "$ws/" in
+    "$1"/*) die "refusing to mount $ws: it is $2, or inside it ($1)" ;;
+  esac
+  case "$1/" in
+    "$ws"/*) die "refusing to mount $ws: it contains $2 ($1)" ;;
+  esac
+}
+
+# Run Docker Compose on pibox's compose file with the settings it needs. The
+# settings go through `env` right before the docker binary, after any prefix
+# such as sudo, which would otherwise drop them and leave compose mounting its
+# defaults.
+compose() {
+  local n=${#docker[@]}
+  local prefix=("${docker[@]:0:n-1}")
+  ${prefix[@]+"${prefix[@]}"} env \
+    HOST_UID="$(id -u)" HOST_GID="$(id -g)" \
+    PI_WORKSPACE="${ws:-}" PIBOX_NETWORK="$network" PIBOX_AGENT_DIR="${agent_dir:-$agent}" \
+    PIBOX_MODELS_CONFIG="$models_config" PIBOX_MCP_CONFIG="$mcp_config" \
+    PIBOX_INSTRUCTIONS="$instructions" PIBOX_GATEWAY_CONFIG="$gateway_config" \
+    "${docker[n-1]}" compose -f "$root/docker-compose.yml" "$@"
+}
+
+# Whether any pibox session (this one included) is running.
+sessions_running() {
+  [[ -n "$("${docker[@]}" ps -q --filter label=com.docker.compose.project=pibox \
+    --filter label=com.docker.compose.service=pi)" ]]
 }
 
 # --- Reviewing Pi's config changes --------------------------------------------
@@ -124,14 +157,9 @@ ws="$(realpath -e "${1:-$PWD}" 2>/dev/null)" || die "no such directory: ${1:-$PW
 case "$ws" in
   / | /home | "$HOME") die "refusing to mount $ws" ;;
 esac
-# pibox's own files run on the host (the launcher, the backend hook named in
-# .env), so Pi must never get write access to them.
-case "$ws/" in
-  "$root"/*) die "refusing to mount $ws: it is pibox itself, or inside it" ;;
-esac
-case "$root/" in
-  "$ws"/*) die "refusing to mount $ws: it contains pibox ($root)" ;;
-esac
+# pibox's own files run on the host (the launcher, .env) or configure every
+# session (the backend).
+guard_overlap "$root" "pibox itself"
 # .git is mounted read-only: hooks or a core.fsmonitor the agent left in there
 # would run on the host the next time you ran git. No .git means Docker would
 # create a root-owned one, so require a repo.
@@ -143,16 +171,39 @@ read -ra docker <<<"$(cfg PIBOX_DOCKER)"
 [[ ${#docker[@]} -gt 0 ]] || docker=(docker)
 network="$(cfg PIBOX_NETWORK)"
 network="${network:-pibox-sandbox}"
-models_config="$(cfg_path PIBOX_MODELS_CONFIG pi/defaults/models.json)"
-mcp_config="$(cfg_path PIBOX_MCP_CONFIG pi/defaults/mcp.json)"
-instructions="$(cfg_path PIBOX_INSTRUCTIONS pi/defaults/APPEND_SYSTEM.md)"
-backend="$(cfg PIBOX_BACKEND)"
 model="$(cfg PIBOX_MODEL)"
 
-# Mounting a missing file makes Docker create a root-owned directory there.
-[[ -f "$models_config" ]] || die "PIBOX_MODELS_CONFIG is not a file: $models_config"
-[[ -f "$mcp_config" ]] || die "PIBOX_MCP_CONFIG is not a file: $mcp_config"
-[[ -f "$instructions" ]] || die "PIBOX_INSTRUCTIONS is not a file: $instructions"
+# Settings from before backends were directories, and the start/stop hook,
+# which pibox no longer runs.
+for old in PIBOX_BACKEND PIBOX_MODELS_CONFIG PIBOX_MCP_CONFIG PIBOX_INSTRUCTIONS; do
+  [[ -z "$(cfg "$old")" ]] ||
+    die "$old is no longer used: set PIBOX_BACKEND_DIR to your backend's directory instead, and start its model servers yourself (README, \"Configure a backend\")"
+done
+
+# --- The backend: Pi's models, MCP servers and gateway routes ---------------
+backend="$(cfg PIBOX_BACKEND_DIR)"
+if [[ -n "$backend" ]]; then
+  [[ "$backend" == /* ]] || backend="$root/$backend"
+  [[ -d "$backend" ]] || die "PIBOX_BACKEND_DIR is not a directory: $backend"
+  backend="$(cd "$backend" && pwd -P)"
+  guard_overlap "$backend" "your backend"
+elif [[ -d "$root/backend" ]]; then
+  backend="$root/backend"
+fi
+
+# A file from the backend, else pibox's empty default. (Mounting a missing
+# file would make Docker create a root-owned directory in its place.)
+backend_file() {
+  if [[ -n "$backend" && -f "$backend/$1" ]]; then
+    printf '%s\n' "$backend/$1"
+  else
+    printf '%s\n' "$2"
+  fi
+}
+models_config="$(backend_file models.json "$root/pi/defaults/models.json")"
+mcp_config="$(backend_file mcp.json "$root/pi/defaults/mcp.json")"
+instructions="$(backend_file instructions.md "$root/pi/defaults/instructions.md")"
+gateway_config="$(backend_file Caddyfile "$root/gateway/Caddyfile")"
 
 # --- The sandbox network: refuse to start unless it is closed ---------------
 "${docker[@]}" network inspect "$network" >/dev/null 2>&1 ||
@@ -172,7 +223,7 @@ fi
 # backend's copies, but if these are missing Docker creates them as root.
 for f in models.json mcp.json APPEND_SYSTEM.md; do
   [[ -L "$agent/$f" ]] && die "pi/agent/$f is a symlink; refusing to start"
-  [[ -e "$agent/$f" ]] || cp "$root/pi/defaults/$f" "$agent/$f"
+  [[ -e "$agent/$f" ]] || : >"$agent/$f"
 done
 
 # Changes an earlier session left unreviewed (it crashed, or its terminal
@@ -198,11 +249,12 @@ cp -a "$agent" "$session/agent"
 sessions="$root/pi/sessions/$(basename "$ws")-$(printf '%s' "$ws" | sha256sum | cut -c1-8)"
 mkdir -p "$sessions"
 
-# --- When Pi exits: stop the backend, then review config changes ------------
+# --- When Pi exits: stop the gateway if unused, then review config changes --
 on_exit() {
-  if [[ -n "$backend" ]]; then
-    echo "pibox: stopping backend..." >&2
-    "$backend" down >/dev/null 2>&1 || echo "pibox: '$backend down' failed" >&2
+  # The last session out stops the gateway, so nothing holds your API keys or
+  # routes open between sessions.
+  if ! sessions_running; then
+    compose stop gateway >/dev/null 2>&1 || echo "pibox: couldn't stop the gateway; run: docker compose stop gateway" >&2
   fi
   if [[ -d "$session" ]]; then
     review "$session"
@@ -211,27 +263,44 @@ on_exit() {
 trap on_exit EXIT
 trap 'exit 130' INT TERM HUP
 
-# --- The backend: optional lifecycle hook for the model server --------------
-# `$PIBOX_BACKEND up` starts what Pi needs and prints the model to start on
-# (provider/id) as its last stdout line; `down` runs when Pi exits.
-# PIBOX_MODEL, when set, wins over the backend's answer.
-if [[ -n "$backend" ]]; then
-  [[ -x "$backend" ]] || die "PIBOX_BACKEND is not executable: $backend"
-  export PIBOX_DOCKER="${docker[*]}"
-  out="$("$backend" up)" || die "backend failed to start ($backend up)"
-  [[ -n "$model" ]] || model="$(tail -n1 <<<"$out")"
+# --- The gateway: Pi's only way out of the sandbox network -------------------
+# Restarted fresh when no other session is running, so edits to .env and the
+# Caddyfile apply. Otherwise the running one is reused: restarting it would
+# cut off the other session's requests.
+if sessions_running; then
+  echo "pibox: another session is running; reusing its gateway, whose routes may predate your latest edits" >&2
+else
+  compose run --rm --no-deps --entrypoint caddy gateway \
+    validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 ||
+    die "the gateway config is invalid ($gateway_config); see: docker compose run --rm --no-deps --entrypoint caddy gateway validate --config /etc/caddy/Caddyfile"
+  out="$(compose up -d --force-recreate gateway 2>&1)" || {
+    echo "$out" >&2
+    die "the gateway failed to start"
+  }
+fi
+
+# What this session can reach, so it's never a surprise. Routes are the
+# uncommented reverse_proxy lines in the gateway's Caddyfile.
+echo "pibox: backend: ${backend:-none (empty defaults: no models, tools or routes)}" >&2
+routes="$(sed -n 's/^[[:space:]]*reverse_proxy[[:space:]][[:space:]]*\([^[:space:]{]*\).*/\1/p' "$gateway_config" |
+  paste -sd , - | sed 's/,/, /g')"
+if [[ -n "$routes" ]]; then
+  echo "pibox: the gateway forwards to: $routes" >&2
+  case "$routes" in
+    *https://*) echo "pibox: requests to cloud providers carry the whole conversation, including files Pi has read" >&2 ;;
+  esac
+else
+  echo "pibox: the gateway forwards nowhere (no routes)" >&2
 fi
 
 pi_args=()
 [[ -n "$model" ]] && pi_args=(--model "$model")
 
 # --- Run ----------------------------------------------------------------------
-# Not exec: the EXIT trap has to run after Pi exits.
-HOST_UID="$(id -u)" HOST_GID="$(id -g)" \
-  PI_WORKSPACE="$ws" PIBOX_NETWORK="$network" PIBOX_AGENT_DIR="$session/agent" \
-  PIBOX_MODELS_CONFIG="$models_config" PIBOX_MCP_CONFIG="$mcp_config" \
-  PIBOX_INSTRUCTIONS="$instructions" \
-  "${docker[@]}" compose -f "$root/docker-compose.yml" run --rm \
+# Not exec: the EXIT trap has to run after Pi exits. --no-deps: the gateway is
+# already handled above.
+agent_dir="$session/agent"
+compose run --rm --no-deps \
   -v "$ws/.git:/workspace/.git:ro" \
   -v "$sessions:/pi-sessions" -e PI_CODING_AGENT_SESSION_DIR=/pi-sessions \
-  pi "${pi_args[@]}" "$@"
+  pi ${pi_args[@]+"${pi_args[@]}"} "$@"

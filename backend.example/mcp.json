@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "docs": {
+      "url": "http://my-mcp-server:3939/mcp",
+      "exposure": "direct",
+      "description": "Local docs lookup (replace with what your server offers)"
+    }
+  }
+}

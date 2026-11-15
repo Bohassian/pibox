@@ -1,0 +1,16 @@
+# The gateway's default config: no routes. Used until your backend has a
+# Caddyfile (backend.example/Caddyfile). Every request is refused and logged.
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+:8080 {
+	log {
+		output stdout
+		format console
+	}
+
+	respond "pibox gateway: no route for this request (see backend.example/Caddyfile)" 403
+}

@@ -1,23 +1,26 @@
-# The sandboxed Pi agent. Launch it with bin/pibox, which adds the per-project
-# mounts and checks the sandbox network first. By hand:
+# The sandboxed Pi agent and its gateway. Launch Pi with bin/pibox, which
+# picks the backend, adds the per-project mounts and checks the sandbox network
+# first. By hand:
 #   PI_WORKSPACE=/path/to/project docker compose run --rm pi
 #
-# What the container can touch (README, "What Pi can access"):
+# What Pi can touch (README, "What Pi can access"):
 #   files:   PI_WORKSPACE at /workspace (read-write), Pi's config dir at
 #            /pi-agent (read-write; bin/pibox passes a working copy of
 #            ./pi/agent and asks before keeping changes), the shared
-#            ./pi/AGENTS.md at /AGENTS.md, and models.json + mcp.json +
-#            APPEND_SYSTEM.md (all read-only). bin/pibox adds the project's
-#            .git (read-only) and its session dir.
-#   network: the pibox sandbox network only. It is internal: whatever model
-#            and MCP servers are attached to it, no internet, no LAN, no host.
+#            ./pi/AGENTS.md at /AGENTS.md, and the backend's models.json +
+#            mcp.json + instructions (all read-only). bin/pibox adds the
+#            project's .git (read-only) and its session dir.
+#   network: the pibox sandbox network only. It is internal: no internet, no
+#            LAN, no host. Pi reaches what's attached to it (your model and
+#            MCP servers), and the outside world only through the gateway's
+#            routes.
 name: pibox
 
 services:
   pi:
     build:
       context: ./pi
-    image: pibox-pi:1.5.0-1
+    image: pibox-pi:1.5.0-2
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     stdin_open: true
     tty: true
@@ -46,20 +49,49 @@ services:
       # working directory's parents, so this loads after your own
       # /pi-agent/AGENTS.md and before the project's. Read-only.
       - ./pi/AGENTS.md:/AGENTS.md:ro
-      # Which models and MCP servers Pi uses, and instructions for using
-      # them (appended to Pi's system prompt). These describe the backend, so
-      # the backend provides them; the defaults here are empty. Read-only, so
-      # Pi can't repoint its own model or tools from inside the sandbox (/mcp
-      # toggles won't save; edit the file instead). Each file must exist: if
-      # it doesn't, Docker creates a root-owned directory at that path.
-      # bin/pibox checks this.
+      # The backend's models, MCP servers and tool instructions (appended to
+      # Pi's system prompt). bin/pibox sets these from the backend dir; the
+      # defaults are empty. Read-only, so Pi can't repoint its own models or
+      # tools from inside the sandbox (/mcp toggles won't save; edit the file
+      # instead). Each file must exist: if it doesn't, Docker creates a
+      # root-owned directory at that path. bin/pibox checks this.
       - ${PIBOX_MODELS_CONFIG:-./pi/defaults/models.json}:/pi-agent/models.json:ro
       - ${PIBOX_MCP_CONFIG:-./pi/defaults/mcp.json}:/pi-agent/mcp.json:ro
-      - ${PIBOX_INSTRUCTIONS:-./pi/defaults/APPEND_SYSTEM.md}:/pi-agent/APPEND_SYSTEM.md:ro
+      - ${PIBOX_INSTRUCTIONS:-./pi/defaults/instructions.md}:/pi-agent/APPEND_SYSTEM.md:ro
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     pids_limit: 512
     networks: [sandbox]
+    depends_on: [gateway]
+
+  # The only way out of the sandbox network: Caddy, forwarding only the routes
+  # in the backend's Caddyfile (README, "The gateway"). It holds the API keys,
+  # so Pi never sees them. It isn't published on any host port.
+  gateway:
+    build:
+      context: ./gateway
+    image: pibox-gateway:2.11.7-1
+    # Any non-root user: it writes nothing to the host.
+    user: "65534:65534"
+    read_only: true
+    environment:
+      # Only the gateway gets these (from .env); the pi service never does.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    # Caddy's config and data dirs. Nothing in them needs to persist.
+    tmpfs:
+      - /config:mode=1777
+      - /data:mode=1777
+    volumes:
+      - ${PIBOX_GATEWAY_CONFIG:-./gateway/Caddyfile}:/etc/caddy/Caddyfile:ro
+    # Lets a route reach a model server running natively on this machine. On
+    # Docker Desktop (Mac) this name exists already; on Linux, this adds it.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 128
+    networks: [sandbox, egress]
 
 networks:
   # Created once outside compose (README, "Sandbox network") so backends in
@@ -74,3 +106,5 @@ networks:
   sandbox:
     external: true
     name: ${PIBOX_NETWORK:-pibox-sandbox}
+  # An ordinary network with outbound access, for the gateway only.
+  egress: {}

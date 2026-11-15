@@ -16,4 +16,4 @@ your approval"). That includes changes you asked for, such as `/settings`,
 | `skills/` | Your skills, one directory per skill with a `SKILL.md` (Pi's `docs/skills.md`). Add `disable-model-invocation: true` to a skill's frontmatter to make it load only when you type `/skill:<name>`. |
 | `extensions/`, `prompts/`, `themes/` | Optional; see Pi's docs. Extensions are code that runs inside the sandbox in every project. |
 | `auth.json`, `mcp-auth.json` | Credentials Pi saves. Pi can read them, and reviews show only whether they changed. |
-| `models.json`, `mcp.json`, `APPEND_SYSTEM.md` | Mount points only. Pi sees the backend's read-only files here instead (`PIBOX_MODELS_CONFIG`, `PIBOX_MCP_CONFIG`, `PIBOX_INSTRUCTIONS` in `.env`), so edit those. `bin/pibox` creates these placeholders. |
+| `models.json`, `mcp.json`, `APPEND_SYSTEM.md` | Empty mount points only. Pi sees your backend's read-only `models.json`, `mcp.json` and `instructions.md` here instead (`backend/`, or `PIBOX_BACKEND_DIR` in `.env`), so edit those. `bin/pibox` creates these placeholders. |

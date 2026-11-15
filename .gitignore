@@ -1,5 +1,6 @@
-# Your settings
+# Your settings and API keys, and your backend (from backend.example)
 .env
+backend/
 
 # Your Pi config (from pi/agent.example), its working copies and reviews, and
 # per-project session transcripts
