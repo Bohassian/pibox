@@ -101,7 +101,8 @@ the ones you use. Each route:
   `baseUrl` in `models.json`;
 - allows only the API paths Pi needs to chat, so Pi can't use the rest of the
   upstream's API (for example, telling a local Ollama to download a model);
-- adds the real API key from `.env` on the way out.
+- adds the real API key from `.env` on the way out. Any `NAME=value` in
+  pibox's `.env` is available to a route as `{env.NAME}`.
 
 Anything else gets a 403. Every request, allowed or refused, is logged:
 
@@ -117,8 +118,19 @@ surprises you, check this file.
 
 ## mcp.json
 
-MCP servers give Pi extra tools. Like model servers, they must be on the
-sandbox network (or behind a gateway route).
+MCP servers give Pi extra tools. Like model servers, they're reached either
+directly on the sandbox network or through a gateway route.
+
+**An MCP server running outside the sandbox network** (on this machine, or
+another one), especially one that needs a token, goes through the gateway:
+uncomment the `host-mcp` route in `Caddyfile`, put the token in pibox's `.env`
+(`MCP_TOKEN=...`), and point `url` at `http://gateway:8080/host-mcp/<path>`.
+The gateway adds the token and sets a Host header the server accepts, so the
+token never reaches Pi. On Linux, the server has to listen on the host's
+`docker0` address as well as `127.0.0.1`, since containers can't reach the
+host's loopback. That address is what `host.docker.internal` resolves to inside
+the gateway. It's Docker's choice, usually `172.17.0.1`; check yours with
+`ip -4 addr show docker0`.
 
 | Field | Meaning |
 |---|---|

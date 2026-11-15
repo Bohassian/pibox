@@ -107,13 +107,13 @@ The sandbox network has no way out. The gateway is a [Caddy](https://caddyserver
 
 - **Each route has a path prefix** (`/anthropic`, `/openrouter`, `/host-llm`, ...). Pi's `models.json` points at `http://gateway:8080/<route>/...`.
 - **Each route allows only the API paths needed to chat.** Pi can't use the rest of an upstream's API, such as telling a local Ollama to download a model.
-- **API keys stay in `.env`.** Only the gateway container receives them, and it adds them on the way out. Pi's `models.json` holds placeholders.
+- **API keys and tokens stay in `.env`.** Only the gateway container receives that file; a route uses a key as `{env.NAME}` and adds it on the way out. Pi's `models.json` and `mcp.json` hold placeholders or nothing.
 - **Everything else gets a 403.** Every request, allowed or refused, is logged: `docker compose logs -f gateway`.
 - **pibox shows you the routes.** At each launch it prints where the gateway forwards, and a reminder whenever a cloud provider is among them.
 
 `pibox` restarts the gateway at launch when no other session is running, so edits to `.env` and the `Caddyfile` apply to your next session. It stops the gateway when the last session exits. The gateway isn't published on any host port.
 
-`backend.example/Caddyfile` has commented-out routes for Anthropic, OpenRouter, a model server running natively on this machine, and one elsewhere on your network. Uncomment what you use. For a server on this machine under Linux, it must listen on `0.0.0.0` (or the `docker0` address) rather than `127.0.0.1`. On a Mac, `127.0.0.1` works.
+`backend.example/Caddyfile` has commented-out routes for Anthropic, OpenRouter, a model server running natively on this machine, an MCP server running on this machine, and a model server elsewhere on your network. Uncomment what you use. For a server on this machine under Linux, it must listen on `0.0.0.0` (or the `docker0` address) rather than `127.0.0.1`. On a Mac, `127.0.0.1` works.
 
 ## Run
 

@@ -78,10 +78,12 @@ services:
     # Any non-root user: it writes nothing to the host.
     user: "65534:65534"
     read_only: true
-    environment:
-      # Only the gateway gets these (from .env); the pi service never does.
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    # Every setting in .env, so a route in the Caddyfile can use any key as
+    # {env.NAME} (ANTHROPIC_API_KEY, MCP_TOKEN, ...). Only the gateway gets
+    # these; the pi service never does.
+    env_file:
+      - path: ./.env
+        required: false
     # Caddy's config and data dirs. Nothing in them needs to persist.
     tmpfs:
       - /config:mode=1777

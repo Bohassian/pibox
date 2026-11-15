@@ -6,10 +6,11 @@
 # Anything without a route is refused (403) and logged. Each route allows only
 # the API paths Pi needs to chat, nothing else of the upstream's API.
 #
-# API keys come from pibox's .env (ANTHROPIC_API_KEY, OPENROUTER_API_KEY).
-# Only the gateway receives them; Pi has placeholder keys and never sees the
-# real ones. pibox restarts the gateway at launch when no other session is
-# running, so edits here apply to your next session.
+# API keys and tokens come from pibox's .env: any NAME=value there is
+# available here as {env.NAME}. Only the gateway receives them; Pi has
+# placeholder keys and never sees the real ones. pibox restarts the gateway at
+# launch when no other session is running, so edits here apply to your next
+# session.
 #
 # Cloud routes send the whole conversation, including file contents Pi has
 # read and command output, to the provider with every request.
@@ -65,6 +66,22 @@
 	# handle @host_llm {
 	# 	uri strip_prefix /host-llm
 	# 	reverse_proxy host.docker.internal:11434 {
+	# 		flush_interval -1
+	# 	}
+	# }
+
+	# --- An MCP server running on this machine --------------------------------
+	# For example local_mcp's docs server. The gateway adds the server's token
+	# (MCP_TOKEN in pibox's .env), so Pi never holds it, and sets the Host
+	# header to one the server accepts. Same Linux note as host-llm above.
+	# mcp.json: "docs": { "url": "http://gateway:8080/host-mcp/docs" }
+	#
+	# @host_mcp path /host-mcp/docs
+	# handle @host_mcp {
+	# 	uri strip_prefix /host-mcp
+	# 	reverse_proxy host.docker.internal:3939 {
+	# 		header_up Host localhost
+	# 		header_up Authorization "Bearer {env.MCP_TOKEN}"
 	# 		flush_interval -1
 	# 	}
 	# }
