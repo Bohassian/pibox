@@ -10,7 +10,7 @@ Everything lives in this checkout. What's yours (`.env`, `backend/`, `pi/agent/`
 
 | | Access |
 |---|---|
-| **Your project** | The folder you launch pibox on, mounted read-write at `/workspace`. Nothing else from your filesystem. pibox refuses `/`, `/home`, `$HOME`, and any folder that is, contains or sits inside the pibox checkout or your backend dir (the launcher and `.env` run on the host; the backend configures every session), and requires a git repo. |
+| **Your project** | The folder you launch pibox on, mounted read-write at `/workspace/<hash>/<name>`, a path of its own (see [Project trust](#project-trust)). Nothing else from your filesystem. pibox refuses `/`, `/home`, `$HOME`, and any folder that is, contains or sits inside the pibox checkout or your backend dir (the launcher and `.env` run on the host; the backend configures every session), and requires a git repo. |
 | **The project's `.git`** | Read-only. Pi can run `git status`/`diff`/`log` but can't commit, rewrite history or plant hooks. |
 | **Your Pi config** | A working copy of `pi/agent/`, read-write, so Pi can be customized from inside (settings, skills, extensions, saved credentials). What Pi changes there is kept only if you approve it when the session ends: see [Config changes need your approval](#config-changes-need-your-approval). |
 | **Shared instructions** | `pi/AGENTS.md` in this checkout, read-only, at `/AGENTS.md`. |
@@ -66,6 +66,17 @@ This covers changes you asked for, too, such as `/settings`, `/login` or a skill
 - A new or changed symlink, or any special file such as a fifo, could point at or hang the host side. pibox never applies those: the session's changes go to `pi/unapplied/` for you to inspect, and nothing is kept.
 - If the session ends without a review (its terminal closed, or it crashed), the next `pibox` asks before starting. Without a terminal to ask in, it refuses to start.
 - If `pi/agent/` changed during the session (say, another session's changes were approved), nothing is overwritten: the changes go to `pi/unapplied/` to copy over by hand.
+- Project trust changes are spelled out: which projects would load their `.pi/` without asking, with a warning on any decision that covers more than one project, and on `defaultProjectTrust: "always"`. See [Project trust](#project-trust).
+
+## Project trust
+
+A project can carry its own Pi config in a `.pi/` folder: settings, extensions (code that runs in the sandbox), MCP servers and system prompt. Pi loads it only once you trust the project, asking at startup when it finds one. It saves your answer in `pi/agent/trust.json`, keyed by the project's path inside the sandbox.
+
+That's why each project gets its own path, `/workspace/<hash>/<name>`, where the hash comes from the project's full path on your machine (the same one its session dir uses). If every project shared one path, trusting one would trust them all. The hash level also keeps Pi's "Trust parent folder" option safe: the parent is `/workspace/<hash>`, which holds only this project.
+
+Trust decisions are part of Pi's config, so they go through [the review](#config-changes-need-your-approval) like everything else, and the review says plainly what a change would trust. Approve a decision for `/workspace` or `/`, or `defaultProjectTrust: "always"` in `settings.json`, only if you mean every project.
+
+Context files (`AGENTS.md`) load whether or not a project is trusted. Treat a project's instructions as untrusted input either way.
 
 ## Configure a backend
 

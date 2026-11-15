@@ -4,7 +4,7 @@
 #   PI_WORKSPACE=/path/to/project docker compose run --rm pi
 #
 # What Pi can touch (README, "What Pi can access"):
-#   files:   PI_WORKSPACE at /workspace (read-write), Pi's config dir at
+#   files:   PI_WORKSPACE at /workspace/<hash>/<name> (read-write), Pi's config dir at
 #            /pi-agent (read-write; bin/pibox passes a working copy of
 #            ./pi/agent and asks before keeping changes), the shared
 #            ./pi/AGENTS.md at /AGENTS.md, and the backend's models.json +
@@ -22,6 +22,7 @@ services:
       context: ./pi
     image: pibox-pi:1.5.0-2
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    working_dir: ${PI_WORKDIR:-/workspace}
     stdin_open: true
     tty: true
     environment:
@@ -35,9 +36,12 @@ services:
     tmpfs:
       - /home/pi:mode=1777
     volumes:
-      # Defaults to an empty placeholder so other compose commands don't fail
-      # when PI_WORKSPACE is unset.
-      - ${PI_WORKSPACE:-./pi/workspace}:/workspace
+      # The project. bin/pibox mounts it at /workspace/<hash>/<name>, its own
+      # path, because Pi saves project trust by path: at a shared /workspace,
+      # trusting one project would trust them all. Defaults to an empty
+      # placeholder at /workspace so other compose commands don't fail when
+      # PI_WORKSPACE is unset.
+      - ${PI_WORKSPACE:-./pi/workspace}:${PI_WORKDIR:-/workspace}
       # Pi's config dir, which Pi loads in every project without a trust
       # prompt. Read-write so Pi can be customized from inside the sandbox
       # (settings, extensions, skills). bin/pibox mounts a working copy here

@@ -61,7 +61,8 @@ compose() {
   local prefix=("${docker[@]:0:n-1}")
   ${prefix[@]+"${prefix[@]}"} env \
     HOST_UID="$(id -u)" HOST_GID="$(id -g)" \
-    PI_WORKSPACE="${ws:-}" PIBOX_NETWORK="$network" PIBOX_AGENT_DIR="${agent_dir:-$agent}" \
+    PI_WORKSPACE="${ws:-}" PI_WORKDIR="${workdir:-/workspace}" \
+    PIBOX_NETWORK="$network" PIBOX_AGENT_DIR="${agent_dir:-$agent}" \
     PIBOX_MODELS_CONFIG="$models_config" PIBOX_MCP_CONFIG="$mcp_config" \
     PIBOX_INSTRUCTIONS="$instructions" PIBOX_GATEWAY_CONFIG="$gateway_config" \
     "${docker[n-1]}" compose -f "$root/docker-compose.yml" "$@"
@@ -76,6 +77,28 @@ sessions_running() {
 # --- Reviewing Pi's config changes --------------------------------------------
 # Credentials Pi saves. A review says whether they changed, never shows them.
 secret_files=(auth.json mcp-auth.json)
+
+# Spell out changes to project trust, which lets a project's .pi/ load its
+# settings, extensions and MCP servers without asking. Projects are mounted at
+# /workspace/<hash>/<name>, so a decision covers a single project only when
+# it's at or under /workspace/<hash>. $1 and $2: the config before and after.
+trust_notes() {
+  local base="$1" new="$2" key h='[0-9a-f]'
+  if [[ -f "$new/trust.json" ]] && ! cmp -s "$base/trust.json" "$new/trust.json" 2>/dev/null; then
+    echo "NOTE: project trust changed. These load their .pi/ settings, extensions and MCP servers without asking:"
+    sed -n 's/^[[:space:]]*"\([^"]*\)":[[:space:]]*true.*/\1/p' "$new/trust.json" |
+      while IFS= read -r key; do
+        case "$key" in
+          /workspace/$h$h$h$h$h$h$h$h | /workspace/$h$h$h$h$h$h$h$h/*) echo "  $key" ;;
+          *) echo "  $key  <-- WARNING: this covers every project under it" ;;
+        esac
+      done
+  fi
+  if grep -q '"defaultProjectTrust"[[:space:]]*:[[:space:]]*"always"' "$new/settings.json" 2>/dev/null &&
+    ! grep -q '"defaultProjectTrust"[[:space:]]*:[[:space:]]*"always"' "$base/settings.json" 2>/dev/null; then
+    echo "WARNING: defaultProjectTrust is now \"always\": every project's .pi/ settings, extensions and MCP servers would load without asking."
+  fi
+}
 
 # Show what a session changed in Pi's config and ask whether to keep it. $1 is
 # a pending dir: base/ is pi/agent as the session started, agent/ is what the
@@ -120,6 +143,7 @@ review() {
       cmp -s "$base/$f" "$new/$f" 2>/dev/null ||
         echo "$f changed (credentials; contents not shown)"
     done
+    trust_notes "$base" "$new"
     local excludes=()
     for f in "${secret_files[@]}"; do excludes+=(-x "$f"); done
     (cd "$dir" && diff -ruN "${excludes[@]}" base agent) || true
@@ -156,6 +180,7 @@ ws="$(realpath -e "${1:-$PWD}" 2>/dev/null)" || die "no such directory: ${1:-$PW
 [[ -d "$ws" ]] || die "not a directory: $ws"
 case "$ws" in
   / | /home | "$HOME") die "refusing to mount $ws" ;;
+  *:*) die "can't mount $ws: Docker reads ':' in a mount path as a separator; rename the folder" ;;
 esac
 # pibox's own files run on the host (the launcher, .env) or configure every
 # session (the backend).
@@ -245,8 +270,16 @@ echo $$ >"$session/pid"
 cp -a "$agent" "$session/base"
 cp -a "$agent" "$session/agent"
 
+# Each project gets its own short hash, from its full path.
+hash="$(printf '%s' "$ws" | sha256sum | cut -c1-8)"
+
+# Where the project appears inside the sandbox: its own path, so Pi's project
+# trust (saved by path) applies to this project alone. The hash level makes
+# Pi's "Trust parent folder" option cover only this project too.
+workdir="/workspace/$hash/$(basename "$ws" | tr -c 'A-Za-z0-9._\n-' '-')"
+
 # Sessions: one dir per project, so /resume never mixes projects.
-sessions="$root/pi/sessions/$(basename "$ws")-$(printf '%s' "$ws" | sha256sum | cut -c1-8)"
+sessions="$root/pi/sessions/$(basename "$ws")-$hash"
 mkdir -p "$sessions"
 
 # --- When Pi exits: stop the gateway if unused, then review config changes --
@@ -301,6 +334,6 @@ pi_args=()
 # already handled above.
 agent_dir="$session/agent"
 compose run --rm --no-deps \
-  -v "$ws/.git:/workspace/.git:ro" \
+  -v "$ws/.git:$workdir/.git:ro" \
   -v "$sessions:/pi-sessions" -e PI_CODING_AGENT_SESSION_DIR=/pi-sessions \
   pi ${pi_args[@]+"${pi_args[@]}"} "$@"
