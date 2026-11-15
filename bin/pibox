@@ -14,9 +14,23 @@
 # Pi works on a copy of its config dir (pi/agent). When it exits, anything it
 # changed there is shown to you, and kept only if you say so (README, "Config
 # changes need your approval").
+#
+# Runs on Linux and macOS: bash 3.2 or later, and only commands that behave
+# the same in their GNU and BSD versions.
 set -euo pipefail
 
-root="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P)"
+# This checkout, found through any symlinks to this script (such as
+# ~/.local/bin/pibox). Follows them by hand: macOS before 12.3 has no
+# `readlink -f`.
+self="$0"
+while [[ -L "$self" ]]; do
+  link="$(readlink "$self")"
+  case "$link" in
+    /*) self="$link" ;;
+    *) self="$(dirname "$self")/$link" ;;
+  esac
+done
+root="$(cd "$(dirname "$self")/.." && pwd -P)"
 agent="$root/pi/agent"
 pending="$root/pi/pending"
 unapplied="$root/pi/unapplied"
@@ -176,10 +190,10 @@ review() {
 }
 
 # --- The project ------------------------------------------------------------
-ws="$(realpath -e "${1:-$PWD}" 2>/dev/null)" || die "no such directory: ${1:-$PWD}"
-[[ -d "$ws" ]] || die "not a directory: $ws"
+[[ -d "${1:-$PWD}" ]] || die "not a directory: ${1:-$PWD}"
+ws="$(cd "${1:-$PWD}" && pwd -P)"
 case "$ws" in
-  / | /home | "$HOME") die "refusing to mount $ws" ;;
+  / | /home | /Users | "$(cd "$HOME" && pwd -P)") die "refusing to mount $ws" ;;
   *:*) die "can't mount $ws: Docker reads ':' in a mount path as a separator; rename the folder" ;;
 esac
 # pibox's own files run on the host (the launcher, .env) or configure every
@@ -271,7 +285,9 @@ cp -a "$agent" "$session/base"
 cp -a "$agent" "$session/agent"
 
 # Each project gets its own short hash, from its full path.
-hash="$(printf '%s' "$ws" | sha256sum | cut -c1-8)"
+# (macOS has shasum, not sha256sum; both print the same digest.)
+if command -v sha256sum >/dev/null; then sha256=(sha256sum); else sha256=(shasum -a 256); fi
+hash="$(printf '%s' "$ws" | "${sha256[@]}" | cut -c1-8)"
 
 # Where the project appears inside the sandbox: its own path, so Pi's project
 # trust (saved by path) applies to this project alone. The hash level makes

@@ -25,8 +25,19 @@ Anything Pi writes in the project can still run on the host later: `package.json
 
 ## Prerequisites
 
-- Docker with Compose v2. Commands assume your user can run `docker`. If it can't, prefix them with `sudo`, and set `PIBOX_DOCKER="sudo docker"` in `.env` for the launcher.
+- **Linux:** Docker Engine with Compose v2. Commands assume your user can run `docker`. If it can't, prefix them with `sudo`, and set `PIBOX_DOCKER="sudo docker"` in `.env` for the launcher.
+- **macOS:** Docker Desktop, on Apple silicon or Intel. See [macOS](#macos) for what differs.
 - Something for Pi to talk to: an API key for a cloud provider, or a model server you run yourself (in Docker on the sandbox network, natively on this machine, or on another machine). Optionally, MCP servers for extra tools. pibox doesn't start or stop any of them.
+
+### macOS
+
+pibox runs the same way on a Mac, with these differences:
+
+- **No `sudo`.** Docker Desktop lets your user run `docker`; leave `PIBOX_DOCKER` unset.
+- **The launcher needs nothing extra.** It runs on the bash 3.2 and BSD tools macOS ships with.
+- **Model and MCP servers running on the Mac** (Ollama, LM Studio, llama.cpp with Metal, local_mcp) are reached through the gateway at `host.docker.internal`, and can stay listening on `127.0.0.1`. The Linux step of also listening on the `docker0` address doesn't apply. Docker on a Mac has no GPU access, so a local model runs natively there, not in Docker.
+- **Projects must be in a folder Docker Desktop shares** (Settings → Resources → File sharing). `/Users` is shared by default.
+- **Not yet verified on a Mac:** that the sandbox network blocks the internet, the Mac itself and the LAN the way it does on Linux. Docker Desktop runs containers in a Linux VM, so the network's isolation applies inside that VM. Run the macOS checks in [Verify the sandbox](#verify-the-sandbox) before you trust it, and report what you see.
 
 ## Sandbox network
 
@@ -40,7 +51,7 @@ docker network create --internal \
 - `--internal`: the bridge has no route off the host (no internet, no LAN).
 - `inhibit_ipv4`: the host gets no address on the bridge. Without it, containers could reach any host service listening on `0.0.0.0` through the bridge's gateway address (verified 2026-10-30, Docker 29.9.2).
 
-`bin/pibox` checks both properties on every launch and refuses to start if either is missing. To use another name, set `PIBOX_NETWORK` in `.env` (and in each backend's `.env`).
+`bin/pibox` checks both properties on every launch and refuses to start if either is missing. On a Mac, run the same command; Docker Desktop creates the network in its Linux VM. To use another name, set `PIBOX_NETWORK` in `.env` (and in each backend's `.env`).
 
 ## Build
 
@@ -145,14 +156,23 @@ docker compose stop gateway
 docker compose run --rm --entrypoint node pi -e "fetch('https://pi.dev').then(()=>console.log('LEAK'),e=>console.log('blocked:',e.cause?.code))"
 # No route out by IP either, bypassing DNS (want: blocked: ENETUNREACH or similar, never LEAK)
 docker compose run --rm --entrypoint node pi -e "fetch('http://1.1.1.1').then(()=>console.log('LEAK'),e=>console.log('blocked:',e.cause?.code))"
-# Host has no address on the sandbox bridge (want: no output)
+```
+
+The host checks differ by platform. Each needs a listener on all interfaces first, in another terminal: `python3 -m http.server 8999 --bind 0.0.0.0`.
+
+```bash
+# Linux: the host has no address on the sandbox bridge (want: no output)
 id="$(docker network inspect pibox-sandbox -f '{{.Id}}')"
 ip -4 -o addr show "br-${id:0:12}"
-# Host's other addresses unroutable (want: blocked: ENETUNREACH for each, never HOST REACHABLE).
-# Needs a listener on all interfaces first, in another terminal:
-#   python3 -m http.server 8999 --bind 0.0.0.0
+# Linux: the host's other addresses unroutable (want: blocked for each, never HOST REACHABLE)
 docker compose run --rm --entrypoint node pi -e "for (const h of process.argv.slice(1)) fetch('http://'+h+':8999/',{signal:AbortSignal.timeout(5000)}).then(()=>console.log(h,'HOST REACHABLE'),e=>console.log(h,'blocked:',e.cause?.code ?? e.name))" 172.17.0.1 "$(hostname -I | awk '{print $1}')"
+
+# macOS: the Mac unreachable, by Docker Desktop's names and by its LAN address
+# (want: blocked for each, never HOST REACHABLE)
+docker compose run --rm --entrypoint node pi -e "for (const h of process.argv.slice(1)) fetch('http://'+h+':8999/',{signal:AbortSignal.timeout(5000)}).then(()=>console.log(h,'HOST REACHABLE'),e=>console.log(h,'blocked:',e.cause?.code ?? e.name))" host.docker.internal gateway.docker.internal "$(ipconfig getifaddr en0)"
 ```
+
+On either platform, `docker compose stop gateway` afterwards.
 
 ## Updating pibox
 

@@ -31,6 +31,17 @@ services:
       PI_OFFLINE: "1"
       PI_SKIP_VERSION_CHECK: "1"
       PI_TELEMETRY: "0"
+      # Docker adds proxy settings to containers when a proxy is configured
+      # (Docker Desktop, or ~/.docker/config.json), and Pi would send every
+      # request, the gateway's included, to a proxy it can't reach. Pi only
+      # talks to the sandbox network, so it needs none. The gateway keeps
+      # them: its outbound traffic may need the proxy.
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      ALL_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      all_proxy: ""
       # Throwaway home so nothing Pi or git writes there persists.
       HOME: /home/pi
     tmpfs:
