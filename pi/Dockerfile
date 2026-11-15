@@ -8,7 +8,7 @@
 # updates; local_mcp pins the same one. 24.22.3 (2026-11-10) is a security
 # release fixing HTTP/2 and TLS issues; Pi here speaks plain HTTP/1.1 to
 # containers on the sandbox network only, so it waits until 2026-11-24 like
-# any other release. How to bump: README, "Updating dependencies".
+# any other release. How to bump: MAINTAINING.md, "Updating dependencies".
 FROM node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d
 
 # git for diffs/history, ripgrep + fd so Pi never tries to download them.
@@ -21,8 +21,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # integrity hashes, in package-lock.json. Pi 1.5.0 (released 2026-11-02) is an
 # approved exception to the 14-day rule (it clears the 1.4.0 audit findings in
 # undici/minimatch); the lock was resolved with --before=2026-11-03, and the
-# packages it pulled in under 14 days old are listed in README, "Dependencies".
-# Bump deliberately after re-reviewing, and regenerate the lockfile (README).
+# packages it pulled in under 14 days old are listed in MAINTAINING.md,
+# "Dependencies". Bump deliberately after re-reviewing, and regenerate the
+# lockfile (MAINTAINING.md).
 # .npmrc turns install scripts off; --ignore-scripts says so again here. None
 # of the dependency install scripts are needed at runtime.
 WORKDIR /opt/pi
