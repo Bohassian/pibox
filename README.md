@@ -207,3 +207,7 @@ To update pibox's dependencies (Pi, Node, Caddy), see [MAINTAINING.md](MAINTAINI
 | `pi/sessions/` | Session transcripts, per project |
 | `pi/pending/`, `pi/unapplied/`, `pi/agent.prev/` | Config copies used by the review |
 | [`MAINTAINING.md`](MAINTAINING.md) | Pinned versions, and how to update them |
+
+## License
+
+pibox is licensed under the [GNU General Public License, version 3](LICENSE) or (at your option) any later version (`GPL-3.0-or-later`). This covers pibox's own files only; Pi, Node, Caddy and other dependencies keep their own licenses.
