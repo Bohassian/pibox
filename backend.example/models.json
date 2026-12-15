@@ -1,7 +1,7 @@
 {
   "providers": {
     "local": {
-      "baseUrl": "http://my-model-server:8080/v1",
+      "baseUrl": "http://my-model-server:8700/v1",
       "api": "openai-completions",
       "apiKey": "local",
       "models": [
@@ -14,7 +14,7 @@
       ]
     },
     "host-llm": {
-      "baseUrl": "http://gateway:8080/host-llm/v1",
+      "baseUrl": "http://gateway:8700/host-llm/v1",
       "api": "openai-completions",
       "apiKey": "via-gateway",
       "models": [
@@ -26,11 +26,11 @@
       ]
     },
     "anthropic": {
-      "baseUrl": "http://gateway:8080/anthropic",
+      "baseUrl": "http://gateway:8700/anthropic",
       "apiKey": "via-gateway"
     },
     "openrouter": {
-      "baseUrl": "http://gateway:8080/openrouter/api/v1",
+      "baseUrl": "http://gateway:8700/openrouter/api/v1",
       "apiKey": "via-gateway"
     }
   }

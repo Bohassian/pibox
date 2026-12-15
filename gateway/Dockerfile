@@ -8,6 +8,6 @@
 FROM caddy:2.11.7-alpine@sha256:e70b164da81ef698b3ad19af799ea6086ce6d9e48ed4079eb9fe26f6fbf14ee5
 
 # The image grants the binary cap_net_bind_service (for ports below 1024).
-# The gateway listens on 8080 and runs with every capability dropped, and a
+# The gateway listens on 8700 and runs with every capability dropped, and a
 # binary that demands a capability it can't get refuses to start, so remove it.
 RUN setcap -r /usr/bin/caddy

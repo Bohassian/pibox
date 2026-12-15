@@ -31,5 +31,10 @@ COPY package.json package-lock.json .npmrc ./
 RUN npm ci --ignore-scripts --omit=dev
 ENV PATH=/opt/pi/node_modules/.bin:$PATH
 
+# pibox's own extensions, owned by root so Pi (running as your user) can't
+# change them. pi/agent.example/settings.json loads the subagent one (README,
+# "Subagents"); it wraps the example that ships in the Pi package above.
+COPY extensions /opt/pibox/extensions
+
 WORKDIR /workspace
 ENTRYPOINT ["pi"]

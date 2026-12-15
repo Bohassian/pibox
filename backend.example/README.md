@@ -30,8 +30,8 @@ Pi runs on the sandbox network, which can't reach the internet, your LAN or this
 
 | Where the server runs | How Pi reaches it |
 |---|---|
-| **In Docker, on the sandbox network** (its compose file lists `pibox-sandbox` as an `external` network) | Directly, by container name, e.g. `http://llama:8080/v1` |
-| **Anywhere else:** a cloud API, natively on this machine, another machine | Through the gateway: `http://gateway:8080/<route>/...` |
+| **In Docker, on the sandbox network** (its compose file lists `pibox-sandbox` as an `external` network) | Directly, by container name, e.g. `http://llama:8700/v1` |
+| **Anywhere else:** a cloud API, natively on this machine, another machine | Through the gateway: `http://gateway:8700/<route>/...` |
 
 ## models.json
 
@@ -91,7 +91,7 @@ docker compose logs -f gateway    # from the pibox checkout
 **An MCP server outside the sandbox network,** especially one that needs a token, goes through the gateway:
 1. Uncomment the `host-mcp` route in `Caddyfile`.
 2. Put the token in pibox's `.env`: `MCP_TOKEN=...`
-3. Point `url` at `http://gateway:8080/host-mcp/<path>`.
+3. Point `url` at `http://gateway:8700/host-mcp/<path>`.
 
 The gateway adds the token and a Host header the server accepts, so the token never reaches Pi.
 

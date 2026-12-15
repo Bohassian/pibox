@@ -2,7 +2,7 @@
 # See README.md in this directory for the full walkthrough.
 #
 # Every route is commented out. Uncomment the ones you use, and make sure
-# models.json points Pi at the matching path (http://gateway:8080/<route>/...).
+# models.json points Pi at the matching path (http://gateway:8700/<route>/...).
 # Anything without a route is refused (403) and logged. Each route allows only
 # the API paths Pi needs to chat, nothing else of the upstream's API.
 #
@@ -21,7 +21,7 @@
 	auto_https off
 }
 
-:8080 {
+:8700 {
 	# Every request, with its route, status and size: docker compose logs gateway
 	log {
 		output stdout
@@ -29,7 +29,7 @@
 	}
 
 	# --- Anthropic (Claude) ---------------------------------------------------
-	# models.json: "anthropic": { "baseUrl": "http://gateway:8080/anthropic", "apiKey": "via-gateway" }
+	# models.json: "anthropic": { "baseUrl": "http://gateway:8700/anthropic", "apiKey": "via-gateway" }
 	#
 	# @anthropic path /anthropic/v1/messages /anthropic/v1/messages/count_tokens
 	# handle @anthropic {
@@ -43,7 +43,7 @@
 	# }
 
 	# --- OpenRouter -----------------------------------------------------------
-	# models.json: "openrouter": { "baseUrl": "http://gateway:8080/openrouter/api/v1", "apiKey": "via-gateway" }
+	# models.json: "openrouter": { "baseUrl": "http://gateway:8700/openrouter/api/v1", "apiKey": "via-gateway" }
 	#
 	# @openrouter path /openrouter/api/v1/chat/completions /openrouter/api/v1/messages /openrouter/api/v1/models /openrouter/api/v1/models/user
 	# handle @openrouter {
@@ -60,7 +60,7 @@
 	# Ollama, LM Studio, llama.cpp with Metal: anything OpenAI-compatible that
 	# runs outside Docker. Change the port to your server's. On Linux the
 	# server must listen on 0.0.0.0 (or the docker0 address), not 127.0.0.1.
-	# models.json: "host-llm": { "baseUrl": "http://gateway:8080/host-llm/v1", ... }
+	# models.json: "host-llm": { "baseUrl": "http://gateway:8700/host-llm/v1", ... }
 	#
 	# @host_llm path /host-llm/v1/chat/completions /host-llm/v1/models
 	# handle @host_llm {
@@ -74,7 +74,7 @@
 	# For example local_mcp's docs server. The gateway adds the server's token
 	# (MCP_TOKEN in pibox's .env), so Pi never holds it, and sets the Host
 	# header to one the server accepts. Same Linux note as host-llm above.
-	# mcp.json: "docs": { "url": "http://gateway:8080/host-mcp/docs" }
+	# mcp.json: "docs": { "url": "http://gateway:8700/host-mcp/docs" }
 	#
 	# @host_mcp path /host-mcp/docs
 	# handle @host_mcp {
@@ -88,13 +88,14 @@
 
 	# --- A model server elsewhere on your network -----------------------------
 	# Change the address to your model host's. Traffic to it is plain HTTP;
-	# use an SSH tunnel or VPN if the network isn't yours.
-	# models.json: "lan-llm": { "baseUrl": "http://gateway:8080/lan-llm/v1", ... }
+	# use an SSH tunnel or VPN if the network isn't yours. For an mDNS name
+	# (myhost.local), also add it to PIBOX_GATEWAY_HOSTS in pibox's .env.
+	# models.json: "lan-llm": { "baseUrl": "http://gateway:8700/lan-llm/v1", ... }
 	#
 	# @lan_llm path /lan-llm/v1/chat/completions /lan-llm/v1/models
 	# handle @lan_llm {
 	# 	uri strip_prefix /lan-llm
-	# 	reverse_proxy 192.168.1.50:8080 {
+	# 	reverse_proxy 192.168.1.50:8700 {
 	# 		flush_interval -1
 	# 	}
 	# }

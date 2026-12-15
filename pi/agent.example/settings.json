@@ -1,3 +1,4 @@
 {
-  "enableInstallTelemetry": false
+  "enableInstallTelemetry": false,
+  "extensions": ["/opt/pibox/extensions/subagent"]
 }

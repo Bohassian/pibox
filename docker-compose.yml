@@ -20,7 +20,7 @@ services:
   pi:
     build:
       context: ./pi
-    image: pibox-pi:1.5.0-2
+    image: pibox-pi:1.5.0-3
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     working_dir: ${PI_WORKDIR:-/workspace}
     stdin_open: true

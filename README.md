@@ -50,6 +50,7 @@ Your files (`.env`, `backend/`, `pi/agent/`, `pi/sessions/`) are gitignored, so 
 | **Models, tools, routes** | What your backend lists, read-only, so Pi can't repoint itself. |
 | **Network** | The sandbox network only: no internet, no LAN, no host. The way out is the [gateway](#the-gateway). |
 | **API keys** | In `.env`, given only to the gateway. Pi never sees them. |
+| **Subagents** | Extra `pi` processes in the same container, with the same access as your session. Each uses the model its agent file names, which may be a different provider from your session's. See [Subagents](#subagents). |
 | **Privileges** | Your user ID, no capabilities, `no-new-privileges`, 512 processes, a throwaway home dir. |
 
 > **Cloud models see everything in the session.** Each request carries the whole conversation: your messages, every file Pi has read, every command's output, and everything from before a switch from a local model. Keep projects that must stay on this machine on local models.
@@ -74,6 +75,38 @@ Pi reads instructions from three `AGENTS.md` files, in order:
 1. `pi/agent/AGENTS.md`: your personal preferences.
 2. `pi/AGENTS.md`: shared instructions for working in the sandbox.
 3. The project's own `AGENTS.md`, if it has one.
+
+## Subagents
+
+Pi can hand a task to a **subagent**: a separate `pi` process with its own context window, its own instructions, and optionally its own model and a narrower set of tools. Only its final answer comes back to your session. Use it to keep long searches out of your main context, or to run file-reading on a cheap local model while your session runs on a bigger one.
+
+**Turn it on.** New configs have it already. For an existing `pi/agent/`, add this to `pi/agent/settings.json`, and copy `pi/agent.example/agents/` and `pi/agent.example/prompts/` into `pi/agent/`:
+```json
+"extensions": ["/opt/pibox/extensions/subagent"]
+```
+
+**Use it** by asking: "use scout to find where sessions are saved", "run two scouts in parallel: one on the gateway, one on the launcher". Or start a chain with a prompt: `/implement <task>` (scout → planner → worker), `/scout-and-plan <task>`, `/implement-and-review <task>`. `Ctrl+O` expands a subagent's output.
+
+**Agents** are Markdown files in `pi/agent/agents/`:
+```markdown
+---
+name: scout
+description: Reads code and returns a short summary   # how Pi decides when to use it
+tools: read, grep, find, ls, bash                     # optional; omit for the default tools
+model: lan-llm/qwen4-35b-a3b                          # optional; omit to use your session's model
+---
+The agent's instructions (added to its system prompt).
+```
+`model` is `<provider>/<id>`, as `/model` lists it. The samples set none.
+
+**What a subagent can access:**
+- **The same sandbox as your session.** It runs in the same container: the same project, network, gateway routes and MCP servers. Nothing new.
+- **Its model's provider sees what the subagent sees.** A subagent on a cloud model sends its task, and every file it reads, to that provider, even if your session is on a local model. A subagent on a local model keeps those on your machine or network; only its final answer goes back into your session, and from there to your session's model.
+- **Only your own agents run.** Pi's extension can also run agents from a project's `.pi/agents/`. pibox blocks that, because a repo's agent file could name a cloud model and send the repo's code there.
+- **No nesting.** A subagent can't start subagents.
+- **Up to 4 at a time** (8 per parallel request). A local model server with fewer slots queues the rest.
+
+The tool is Pi's own example extension, shipped in the pinned Pi package, loaded through a short pibox wrapper (`pi/extensions/subagent/index.ts`) that adds the last three limits. Both are in the image, read-only, so Pi can't change them. Agent files and prompts are in `pi/agent/`, so changes to them go through the [exit review](#config-changes-need-your-approval).
 
 ## Configure a backend
 
@@ -104,6 +137,18 @@ A [Caddy](https://caddyserver.com) container, and Pi's only way off the sandbox 
 For a server running on this machine:
 - **Linux:** it must also listen on the `docker0` address (find it with `ip -4 addr show docker0`), because containers can't reach `127.0.0.1`.
 - **macOS:** `127.0.0.1` works.
+
+### Host names only this machine can resolve
+
+The gateway can't resolve mDNS names such as `caspar.local`, or names that are only in your `/etc/hosts`: mDNS doesn't reach Docker's networks, and Caddy does its own DNS. List those names in `.env`, separated by commas:
+```bash
+PIBOX_GATEWAY_HOSTS=caspar.local
+```
+Each time pibox starts the gateway, it looks them up on this machine and gives the gateway the addresses, so a route can use the name (`reverse_proxy caspar.local:8700`). At launch it prints what each name resolved to.
+
+- **If the address changes,** the next launch picks it up. A running session keeps the old one.
+- **A name that doesn't resolve** gets a warning, and routes to it fail for that session.
+- **This doesn't widen what Pi can reach.** The gateway still forwards only your `Caddyfile`'s routes, and Pi can't change `.env`.
 
 ## Config changes need your approval
 
@@ -156,7 +201,7 @@ Run these from the pibox checkout, after `pibox` has run once.
 PIBOX_MCP_CONFIG="$PWD/backend/mcp.json" docker compose run --rm pi mcp list
 
 # Unrouted requests refused (want: 403)
-docker compose run --rm --entrypoint node pi -e "fetch('http://gateway:8080/anything').then(r=>console.log(r.status))"
+docker compose run --rm --entrypoint node pi -e "fetch('http://gateway:8700/anything').then(r=>console.log(r.status))"
 
 # Internet blocked, by name and by IP (want: blocked, never LEAK)
 docker compose run --rm --entrypoint node pi -e "fetch('https://pi.dev').then(()=>console.log('LEAK'),e=>console.log('blocked:',e.cause?.code))"
@@ -201,6 +246,7 @@ To update pibox's dependencies (Pi, Node, Caddy), see [MAINTAINING.md](MAINTAINI
 | `backend.example/` | An example backend, with every field explained → copy to `backend/` |
 | `pi/agent.example/` | An example Pi config → copy to `pi/agent/` |
 | `pi/AGENTS.md` | Shared instructions for Pi |
+| `pi/extensions/` | pibox's extensions, built into the image: the [subagent](#subagents) tool |
 | `gateway/` | The gateway image, and its default config (no routes) |
 | `pi/` | The Pi image and its pinned dependencies |
 | `pi/defaults/` | Empty fallbacks for anything your backend leaves out |

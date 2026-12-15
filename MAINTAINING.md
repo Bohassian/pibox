@@ -56,6 +56,7 @@ git diff pi/package-lock.json    # review what moved
 ```
 
 - **The cutoff** makes npm pick only versions published before it, unless Pi's own pins require something newer. List those under the exception.
+- **The subagent extension** (`pi/extensions/subagent/index.ts`) imports Pi's `examples/extensions/subagent/index.ts` by its path in the image. After a bump, check that the file is still there and still exports the tool as its default, read the changelog for changes to it (for example its tool parameters: the wrapper blocks any `agentScope` other than `"user"`), and run a subagent in a real session.
 - **A new package with an install script:** check it with `npm view <pkg> scripts`. Scripts never run here, so a package that needs one installs cleanly, then fails.
 
 ### Node or Caddy (base images)
