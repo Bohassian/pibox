@@ -82,18 +82,6 @@ compose() {
     "${docker[n-1]}" compose -f "$root/docker-compose.yml" "$@"
 }
 
-# An IPv4 address for host name $1, looked up on this machine, so names only
-# it can resolve (mDNS .local names, /etc/hosts entries) work. Empty if not
-# found (getent exits non-zero then, hence the || true under pipefail).
-# getent on Linux; dscacheutil on macOS, which has no getent.
-resolve_host() {
-  if command -v getent >/dev/null; then
-    getent ahostsv4 "$1" 2>/dev/null | awk 'NR == 1 { print $1 }' || true
-  elif command -v dscacheutil >/dev/null; then
-    dscacheutil -q host -a name "$1" 2>/dev/null | awk '/^ip_address:/ { print $2; exit }' || true
-  fi
-}
-
 # Whether any pibox session (this one included) is running.
 sessions_running() {
   [[ -n "$("${docker[@]}" ps -q --filter label=com.docker.compose.project=pibox \
@@ -334,30 +322,7 @@ else
   compose run --rm --no-deps --entrypoint caddy gateway \
     validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 ||
     die "the gateway config is invalid ($gateway_config); see: docker compose run --rm --no-deps --entrypoint caddy gateway validate --config /etc/caddy/Caddyfile"
-  # Host names in PIBOX_GATEWAY_HOSTS, looked up here and given to the gateway
-  # as /etc/hosts entries: the gateway can't resolve mDNS (.local) names
-  # itself (README, "Host names only this machine can resolve"). They go in a
-  # compose override in this session's dir, which the review deletes.
-  gateway_args=()
-  gateway_hosts=""
-  IFS=', ' read -r -a host_names <<<"$(cfg PIBOX_GATEWAY_HOSTS)" || true
-  for name in ${host_names[@]+"${host_names[@]}"}; do
-    case "$name" in
-      *[!A-Za-z0-9.-]* | [.-]*) die "PIBOX_GATEWAY_HOSTS: not a host name: $name" ;;
-    esac
-    ip="$(resolve_host "$name")"
-    if [[ ! "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      echo "pibox: couldn't resolve $name (PIBOX_GATEWAY_HOSTS); routes to it will fail this session" >&2
-      continue
-    fi
-    if [[ ${#gateway_args[@]} -eq 0 ]]; then
-      gateway_args=(-f "$session/gateway-hosts.yml")
-      printf 'services:\n  gateway:\n    extra_hosts:\n' >"$session/gateway-hosts.yml"
-    fi
-    printf '      - "%s:%s"\n' "$name" "$ip" >>"$session/gateway-hosts.yml"
-    gateway_hosts="$gateway_hosts${gateway_hosts:+, }$name = $ip"
-  done
-  out="$(compose ${gateway_args[@]+"${gateway_args[@]}"} up -d --force-recreate gateway 2>&1)" || {
+  out="$(compose up -d --force-recreate gateway 2>&1)" || {
     echo "$out" >&2
     die "the gateway failed to start"
   }
@@ -376,7 +341,6 @@ if [[ -n "$routes" ]]; then
 else
   echo "pibox: the gateway forwards nowhere (no routes)" >&2
 fi
-[[ -n "${gateway_hosts:-}" ]] && echo "pibox: host names the gateway resolves via this machine: $gateway_hosts" >&2
 
 pi_args=()
 [[ -n "$model" ]] && pi_args=(--model "$model")

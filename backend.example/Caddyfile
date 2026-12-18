@@ -88,8 +88,9 @@
 
 	# --- A model server elsewhere on your network -----------------------------
 	# Change the address to your model host's. Traffic to it is plain HTTP;
-	# use an SSH tunnel or VPN if the network isn't yours. For an mDNS name
-	# (myhost.local), also add it to PIBOX_GATEWAY_HOSTS in pibox's .env.
+	# use an SSH tunnel or VPN if the network isn't yours. Use an IP address,
+	# with a DHCP reservation so it doesn't change: the gateway can't resolve
+	# mDNS names (myhost.local).
 	# models.json: "lan-llm": { "baseUrl": "http://gateway:8700/lan-llm/v1", ... }
 	#
 	# @lan_llm path /lan-llm/v1/chat/completions /lan-llm/v1/models
