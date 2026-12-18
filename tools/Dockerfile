@@ -24,7 +24,7 @@
 #
 # The same Node/Debian base as pi/Dockerfile, pinned by the same digest: mise's
 # installs can depend on the system they were installed on, and Pi runs them.
-FROM node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d AS base
+FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS base
 # xz-utils for .tar.xz downloads (Node's builds, among others).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates xz-utils \
