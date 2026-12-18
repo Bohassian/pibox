@@ -18,9 +18,14 @@
 //    prompt doesn't stop this: the model can switch it off with a tool
 //    argument.
 //
+// It also lists your agents: one line at startup, and in full with /agents.
+// Pi lists prompt templates at startup but knows nothing of agents, which
+// only this extension uses.
+//
 // This file is copied into the image read-only (pi/Dockerfile), so Pi can't
 // change it from inside the sandbox.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { discoverAgents } from "/opt/pi/node_modules/@earendil-works/pi-coding-agent/examples/extensions/subagent/agents.ts";
 import registerSubagent from "/opt/pi/node_modules/@earendil-works/pi-coding-agent/examples/extensions/subagent/index.ts";
 
 const MARK = "PIBOX_SUBAGENT_CHILD";
@@ -37,6 +42,40 @@ export default function (pi: ExtensionAPI) {
 	process.env[MARK] = "1";
 
 	registerSubagent(pi);
+
+	// Only your own agents ("user" scope), the same ones the tool runs.
+	const agents = (cwd: string) =>
+		discoverAgents(cwd, "user").agents.sort((a, b) => a.name.localeCompare(b.name));
+	const model = (m?: string) => m ?? "your session's model";
+
+	pi.on("session_start", (event, ctx) => {
+		if (event.reason !== "startup" || !ctx.hasUI) return;
+		const list = agents(ctx.cwd);
+		if (list.length === 0) return;
+		ctx.ui.notify(
+			`Subagents: ${list.map((a) => a.name).join(", ")}. /agents shows what each does and its model.`,
+			"info",
+		);
+	});
+
+	pi.registerCommand("agents", {
+		description: "List your subagents: what each does, its model and tools",
+		handler: async (_args, ctx) => {
+			const list = agents(ctx.cwd);
+			ctx.ui.notify(
+				list.length === 0
+					? "No agents in pi/agent/agents/."
+					: list
+							.map(
+								(a) =>
+									`${a.name}: ${a.description}\n  model: ${model(a.model)}` +
+									`\n  tools: ${a.tools?.join(", ") ?? "the default tools"}`,
+							)
+							.join("\n"),
+				"info",
+			);
+		},
+	});
 
 	pi.on("tool_call", (event) => {
 		if (event.toolName !== "subagent") return;
