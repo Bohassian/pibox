@@ -16,7 +16,7 @@ Supply-chain rules are in `AGENTS.md`:
 | Node (Pi's base image) | `pi/Dockerfile` | `node:24.22.2-trixie-slim`, by digest | 2026-10-27; digest 2026-11-05 |
 | Caddy (the gateway) | `gateway/Dockerfile` | `caddy:2.11.7-alpine`, by digest | 2026-10-03; digest 2026-10-30 |
 | Playwright MCP (the browser server) | `pi/package.json`, `pi/package-lock.json` | `@playwright/mcp@0.0.86`, with `playwright` and `playwright-core` `1.66.0-alpha-2026-11-18` (pinned exactly by it) | 2026-11-18 |
-| Debian packages (`git`, `ripgrep`, `fd-find`, `chromium`) | not pinned | what Debian 13 ships at build time | |
+| Debian packages (`git`, `ripgrep`, `fd-find`, `chromium`, `python3`) | not pinned | what Debian 13 ships at build time | |
 
 - **Pi 1.5.0 is an approved exception** to the 14-day rule. 1.4.0 pins `undici` and `minimatch` versions with open advisories (1 high, 2 moderate), and 1.5.0 audits clean. The lock was resolved with `--before=2026-11-03`. Besides Pi's own `@earendil-works/*` packages, these came in under 14 days old, required by 1.5.0's pins:
   - `@aws-sdk/*` and `@smithy/*` (the Bedrock provider, 2026-10-28 to 10-30);

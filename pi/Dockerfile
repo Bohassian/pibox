@@ -15,8 +15,11 @@ FROM node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a3698
 # chromium for the browser MCP server (backend.example/mcp.json, "browser"):
 # Debian's build, signed by Debian, rather than Playwright's own download,
 # which install scripts would fetch and pibox turns those off.
+# python3 because models reach for it for one-off scripts; without it they
+# burn turns working around its absence. Standard library only: no pip or
+# venv, since installs can't download anything in the sandbox.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bash ca-certificates git ripgrep fd-find chromium \
+    bash ca-certificates git ripgrep fd-find chromium python3 \
   && ln -s /usr/bin/fdfind /usr/local/bin/fd \
   && rm -rf /var/lib/apt/lists/*
 

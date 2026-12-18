@@ -49,8 +49,8 @@ Your context window is limited, so read only what you need.
   `hexdump`, `sqlite3`, and `docker` are not installed. Do not try them.
 - Package installs (`npm install`, `pip install`, `cargo add`, etc.) cannot
   download anything. If a dependency is missing, tell the user instead.
-- Node is installed; Python is not. Use the project's own scripts, or Node,
-  for small helpers.
+- Node and Python 3 are installed, Python with its standard library only (no
+  `pip`). Use the project's own scripts, Node, or Python for small helpers.
 - To keep a server running while you work, start it in the background with
   its output in a log: `npm run dev > /tmp/dev.log 2>&1 &`. Check the log for
   its port, and stop it with `kill` when you're done.
