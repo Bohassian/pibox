@@ -87,13 +87,15 @@ Pi can hand a task to a **subagent**: a separate `pi` process with its own conte
 
 **Use it** by asking: "use scout to find where sessions are saved", "run two scouts in parallel: one on the gateway, one on the launcher". Or start a chain with a prompt: `/implement <task>` (scout → planner → worker), `/scout-and-plan <task>`, `/implement-and-review <task>`. `Ctrl+O` expands a subagent's output.
 
+**See your agents.** At startup pibox lists them in one line. `/agents` shows what each does, its model and its tools. Prompts such as `/implement` aren't agents: they're prompt templates (`pi/agent/prompts/`) that tell Pi which agents to run. Keep only the agents you use, and delete the prompts that name the others.
+
 **Agents** are Markdown files in `pi/agent/agents/`:
 ```markdown
 ---
 name: scout
 description: Reads code and returns a short summary   # how Pi decides when to use it
 tools: read, grep, find, ls, bash                     # optional; omit for the default tools
-model: lan-llm/qwen4-35b-a3b                          # optional; omit to use your session's model
+model: host-llm/your-model-id                         # optional; omit to use your session's model
 ---
 The agent's instructions (added to its system prompt).
 ```
