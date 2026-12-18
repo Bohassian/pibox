@@ -138,17 +138,7 @@ For a server running on this machine:
 - **Linux:** it must also listen on the `docker0` address (find it with `ip -4 addr show docker0`), because containers can't reach `127.0.0.1`.
 - **macOS:** `127.0.0.1` works.
 
-### Host names only this machine can resolve
-
-The gateway can't resolve mDNS names such as `caspar.local`, or names that are only in your `/etc/hosts`: mDNS doesn't reach Docker's networks, and Caddy does its own DNS. List those names in `.env`, separated by commas:
-```bash
-PIBOX_GATEWAY_HOSTS=caspar.local
-```
-Each time pibox starts the gateway, it looks them up on this machine and gives the gateway the addresses, so a route can use the name (`reverse_proxy caspar.local:8700`). At launch it prints what each name resolved to.
-
-- **If the address changes,** the next launch picks it up. A running session keeps the old one.
-- **A name that doesn't resolve** gets a warning, and routes to it fail for that session.
-- **This doesn't widen what Pi can reach.** The gateway still forwards only your `Caddyfile`'s routes, and Pi can't change `.env`.
+For a server on another machine, use its IP address in the route, and give that machine a DHCP reservation on your router so the address doesn't change. The gateway can't resolve mDNS names such as `myhost.local`, or names that are only in your `/etc/hosts`: mDNS doesn't reach Docker's networks, and Caddy does its own DNS.
 
 ## Config changes need your approval
 
@@ -196,9 +186,17 @@ pibox works the same on a Mac, except:
 
 Run these from the pibox checkout, after `pibox` has run once.
 
+These checks call Docker Compose directly, so they don't get the settings `pibox` passes it. Point Compose at your backend first. Otherwise the gateway starts with its built-in config, which has no routes: every request gets a 403 that mentions `backend.example/Caddyfile`.
+
+```bash
+export PIBOX_GATEWAY_CONFIG="$PWD/backend/Caddyfile" PIBOX_MCP_CONFIG="$PWD/backend/mcp.json"
+```
+
+If Docker needs sudo here, run each check as `sudo -E docker compose ...`, so these settings reach Compose.
+
 ```bash
 # MCP servers reachable (want: each server, with its tools)
-PIBOX_MCP_CONFIG="$PWD/backend/mcp.json" docker compose run --rm pi mcp list
+docker compose run --rm pi mcp list
 
 # Unrouted requests refused (want: 403)
 docker compose run --rm --entrypoint node pi -e "fetch('http://gateway:8700/anything').then(r=>console.log(r.status))"
