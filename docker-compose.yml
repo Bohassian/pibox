@@ -9,7 +9,8 @@
 #            ./pi/agent and asks before keeping changes), the shared
 #            ./pi/AGENTS.md at /AGENTS.md, and the backend's models.json +
 #            mcp.json + instructions (all read-only). bin/pibox adds the
-#            project's .git (read-only) and its session dir.
+#            project's .git (read-only) and its session dir. The pibox-tools
+#            volume (the project's toolchains) at /opt/mise, read-only.
 #   network: the pibox sandbox network only. It is internal: no internet, no
 #            LAN, no host. Pi reaches what's attached to it (your model and
 #            MCP servers), and the outside world only through the gateway's
@@ -20,7 +21,7 @@ services:
   pi:
     build:
       context: ./pi
-    image: pibox-pi:1.5.0-5
+    image: pibox-pi:1.5.0-6
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     working_dir: ${PI_WORKDIR:-/workspace}
     stdin_open: true
@@ -44,6 +45,11 @@ services:
       all_proxy: ""
       # Throwaway home so nothing Pi or git writes there persists.
       HOME: /home/pi
+      # The project's toolchains (README, "Project toolchains"): bash reads
+      # BASH_ENV before each command, and it puts PIBOX_TOOL_PATH (set by
+      # bin/pibox, empty when the project declares none) first on PATH.
+      BASH_ENV: /opt/pibox/project-tools.sh
+      PIBOX_TOOL_PATH: ${PIBOX_TOOL_PATH:-}
     tmpfs:
       - /home/pi:mode=1777
     volumes:
@@ -73,6 +79,9 @@ services:
       - ${PIBOX_MODELS_CONFIG:-./pi/defaults/models.json}:/pi-agent/models.json:ro
       - ${PIBOX_MCP_CONFIG:-./pi/defaults/mcp.json}:/pi-agent/mcp.json:ro
       - ${PIBOX_INSTRUCTIONS:-./pi/defaults/instructions.md}:/pi-agent/APPEND_SYSTEM.md:ro
+      # Installed toolchains, shared by every project. Read-only: only the
+      # tools service writes here, at the same path.
+      - tools:/opt/mise:ro
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     pids_limit: 512
@@ -82,6 +91,31 @@ services:
   # The only way out of the sandbox network: Caddy, forwarding only the routes
   # in the backend's Caddyfile (README, "The gateway"). It holds the API keys,
   # so Pi never sees them. It isn't published on any host port.
+  # Installs the toolchains a project declares into the tools volume
+  # (tools/Dockerfile). bin/pibox runs it before each session, with only the
+  # project's version files (never the project itself) mounted at /in. The profile
+  # keeps `docker compose up` from starting it.
+  tools:
+    build:
+      context: ./tools
+    image: pibox-tools:2026.12.2-4
+    profiles: [tools]
+    # Root, so it can write the volume Docker creates root-owned, but with
+    # every capability dropped. What it writes is read-only to Pi and never
+    # runs on the host.
+    read_only: true
+    # mise's cache and state. Docker mounts a tmpfs noexec by default, and
+    # that matters: downloaded scripts there can't run (tools/Dockerfile).
+    tmpfs:
+      - /tmp
+    volumes:
+      - tools:/opt/mise
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 256
+    # Internet only: not the sandbox network, and not the gateway's.
+    networks: [tools]
+
   gateway:
     build:
       context: ./gateway
@@ -125,3 +159,11 @@ networks:
     name: ${PIBOX_NETWORK:-pibox-sandbox}
   # An ordinary network with outbound access, for the gateway only.
   egress: {}
+  # An ordinary network with outbound access, for the tools installer only.
+  tools: {}
+
+volumes:
+  # Toolchains installed by the tools service, mounted read-only into Pi.
+  # Shared by all projects; `docker volume rm pibox-tools` clears it.
+  tools:
+    name: pibox-tools
