@@ -12,8 +12,11 @@
 FROM node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d
 
 # git for diffs/history, ripgrep + fd so Pi never tries to download them.
+# chromium for the browser MCP server (backend.example/mcp.json, "browser"):
+# Debian's build, signed by Debian, rather than Playwright's own download,
+# which install scripts would fetch and pibox turns those off.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bash ca-certificates git ripgrep fd-find \
+    bash ca-certificates git ripgrep fd-find chromium \
   && ln -s /usr/bin/fdfind /usr/local/bin/fd \
   && rm -rf /var/lib/apt/lists/*
 

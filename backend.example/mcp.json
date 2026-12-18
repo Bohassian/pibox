@@ -4,6 +4,25 @@
       "url": "http://my-mcp-server:3939/mcp",
       "exposure": "direct",
       "description": "Local docs lookup (replace with what your server offers)"
+    },
+    "browser": {
+      "command": "playwright-mcp",
+      "args": [
+        "--headless",
+        "--browser",
+        "chromium",
+        "--executable-path",
+        "/usr/bin/chromium",
+        "--no-sandbox",
+        "--isolated",
+        "--image-responses",
+        "omit"
+      ],
+      "exposure": "deferred",
+      "toolExposure": {
+        "browser_take_screenshot": "hidden"
+      },
+      "description": "Headless Chromium for this project's own servers on localhost (no internet): open pages, read them as text, click, fill forms, check console errors"
     }
   }
 }

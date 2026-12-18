@@ -15,7 +15,8 @@ Supply-chain rules are in `AGENTS.md`:
 | Pi | `pi/package.json`, `pi/package-lock.json` | `@earendil-works/pi-coding-agent@1.5.0` | 2026-11-02 (an approved exception, below) |
 | Node (Pi's base image) | `pi/Dockerfile` | `node:24.22.2-trixie-slim`, by digest | 2026-10-27; digest 2026-11-05 |
 | Caddy (the gateway) | `gateway/Dockerfile` | `caddy:2.11.7-alpine`, by digest | 2026-10-03; digest 2026-10-30 |
-| Debian packages (`git`, `ripgrep`, `fd-find`) | not pinned | what Debian 13 ships at build time | |
+| Playwright MCP (the browser server) | `pi/package.json`, `pi/package-lock.json` | `@playwright/mcp@0.0.86`, with `playwright` and `playwright-core` `1.66.0-alpha-2026-11-18` (pinned exactly by it) | 2026-11-18 |
+| Debian packages (`git`, `ripgrep`, `fd-find`, `chromium`) | not pinned | what Debian 13 ships at build time | |
 
 - **Pi 1.5.0 is an approved exception** to the 14-day rule. 1.4.0 pins `undici` and `minimatch` versions with open advisories (1 high, 2 moderate), and 1.5.0 audits clean. The lock was resolved with `--before=2026-11-03`. Besides Pi's own `@earendil-works/*` packages, these came in under 14 days old, required by 1.5.0's pins:
   - `@aws-sdk/*` and `@smithy/*` (the Bedrock provider, 2026-10-28 to 10-30);
@@ -23,6 +24,7 @@ Supply-chain rules are in `AGENTS.md`:
   - `@types/node@26.6.6` (10-28), `bowser@2.15.0` (10-26), `tslib@2.9.1` (10-30), `ws@8.22.1` (10-31).
 
   Two packages have install scripts (`@google/genai`, `protobufjs`). They don't run.
+- **Playwright and Chromium versions.** `playwright-core` 1.66 is built for Chromium 159; the image uses Debian's Chromium, which follows Chrome stable. Playwright usually works across nearby versions, but only its own build is guaranteed. If the browser server fails to drive Chromium after a Debian update or a Playwright bump, compare the two versions first (`chromium --version` in the image, `browsers.json` in `playwright-core`). Tested together: Debian's Chromium 156.0.8078.149 with Playwright 1.66.0-alpha-2026-11-18 (2026-12-18). Playwright and its MCP server have no install scripts.
 - **Node's digest** is a rebuild of 24.22.2 with Debian updates, published 10 days before it was pinned.
 - **Debian packages aren't pinned.** Debian stable only takes security and bug fixes, so a rebuild picks those up.
 

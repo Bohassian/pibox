@@ -49,6 +49,11 @@ Your context window is limited, so read only what you need.
   `hexdump`, `sqlite3`, and `docker` are not installed. Do not try them.
 - Package installs (`npm install`, `pip install`, `cargo add`, etc.) cannot
   download anything. If a dependency is missing, tell the user instead.
+- Node is installed; Python is not. Use the project's own scripts, or Node,
+  for small helpers.
+- To keep a server running while you work, start it in the background with
+  its output in a log: `npm run dev > /tmp/dev.log 2>&1 &`. Check the log for
+  its port, and stop it with `kill` when you're done.
 - Pi expands its commands (such as `/review`) before you see them. A message
   that still starts with `/word` is a mistyped command, not a path: ask the
   user what they meant instead of searching for it.
