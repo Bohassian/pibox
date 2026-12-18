@@ -51,6 +51,10 @@ Your context window is limited, so read only what you need.
   download anything. If a dependency is missing, tell the user instead.
 - Node and Python 3 are installed, Python with its standard library only (no
   `pip`). Use the project's own scripts, Node, or Python for small helpers.
+- The project's declared language versions (from `.tool-versions` and
+  similar) may be on PATH. Their libraries are not
+  installed: gems, pip packages and Go modules are missing unless they're
+  already in the project folder. Say so instead of trying to install them.
 - To keep a server running while you work, start it in the background with
   its output in a log: `npm run dev > /tmp/dev.log 2>&1 &`. Check the log for
   its port, and stop it with `kill` when you're done.

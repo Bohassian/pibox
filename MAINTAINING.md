@@ -16,6 +16,7 @@ Supply-chain rules are in `AGENTS.md`:
 | Node (Pi's base image) | `pi/Dockerfile` | `node:24.22.2-trixie-slim`, by digest | 2026-10-27; digest 2026-11-05 |
 | Caddy (the gateway) | `gateway/Dockerfile` | `caddy:2.11.7-alpine`, by digest | 2026-10-03; digest 2026-10-30 |
 | Playwright MCP (the browser server) | `pi/package.json`, `pi/package-lock.json` | `@playwright/mcp@0.0.86`, with `playwright` and `playwright-core` `1.66.0-alpha-2026-11-18` (pinned exactly by it) | 2026-11-18 |
+| mise (the toolchain installer) | `tools/Dockerfile`, by checksum per architecture | `v2026.12.2` | 2026-12-03 |
 | Debian packages (`git`, `ripgrep`, `fd-find`, `chromium`, `python3`) | not pinned | what Debian 13 ships at build time | |
 
 - **Pi 1.5.0 is an approved exception** to the 14-day rule. 1.4.0 pins `undici` and `minimatch` versions with open advisories (1 high, 2 moderate), and 1.5.0 audits clean. The lock was resolved with `--before=2026-11-03`. Besides Pi's own `@earendil-works/*` packages, these came in under 14 days old, required by 1.5.0's pins:
@@ -25,6 +26,8 @@ Supply-chain rules are in `AGENTS.md`:
 
   Two packages have install scripts (`@google/genai`, `protobufjs`). They don't run.
 - **Playwright and Chromium versions.** `playwright-core` 1.66 is built for Chromium 159; the image uses Debian's Chromium, which follows Chrome stable. Playwright usually works across nearby versions, but only its own build is guaranteed. If the browser server fails to drive Chromium after a Debian update or a Playwright bump, compare the two versions first (`chromium --version` in the image, `browsers.json` in `playwright-core`). Tested together: Debian's Chromium 156.0.8078.149 with Playwright 1.66.0-alpha-2026-11-18 (2026-12-18). Playwright and its MCP server have no install scripts.
+- **mise** is pinned by SHA-256 for each architecture. To bump: pick a release at least 14 days old, download its `SHASUMS256.asc`, check it with GPG against mise's release key (fingerprint `24853EC9F655CE80B48E6C3A8B81C9D17413A06D`, from [mise's install docs](https://mise.jdx.dev/installing-mise.html)), and copy the `linux-x64` and `linux-arm64` lines into `tools/Dockerfile`. Then bump the `pibox-tools` image tag. The toolchains it installs are not pinned by pibox: projects choose them, and mise skips any less than 14 days old.
+- **The tools image shares the Pi image's base digest.** Bump them together: mise's installs can depend on the system they were installed on, and Pi runs them.
 - **Node's digest** is a rebuild of 24.22.2 with Debian updates, published 10 days before it was pinned.
 - **Debian packages aren't pinned.** Debian stable only takes security and bug fixes, so a rebuild picks those up.
 

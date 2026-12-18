@@ -42,5 +42,10 @@ ENV PATH=/opt/pi/node_modules/.bin:$PATH
 # "Subagents"); it wraps the example that ships in the Pi package above.
 COPY extensions /opt/pibox/extensions
 
+# Puts the project's toolchains on PATH for bash commands only (BASH_ENV in
+# docker-compose.yml; README, "Project toolchains"). Root-owned, like the
+# extensions, so Pi can't change it.
+COPY project-tools.sh /opt/pibox/project-tools.sh
+
 WORKDIR /workspace
 ENTRYPOINT ["pi"]

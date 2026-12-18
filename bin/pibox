@@ -79,6 +79,7 @@ compose() {
     PIBOX_NETWORK="$network" PIBOX_AGENT_DIR="${agent_dir:-$agent}" \
     PIBOX_MODELS_CONFIG="$models_config" PIBOX_MCP_CONFIG="$mcp_config" \
     PIBOX_INSTRUCTIONS="$instructions" PIBOX_GATEWAY_CONFIG="$gateway_config" \
+    PIBOX_TOOL_PATH="${tool_path:-}" \
     "${docker[n-1]}" compose -f "$root/docker-compose.yml" "$@"
 }
 
@@ -341,6 +342,46 @@ if [[ -n "$routes" ]]; then
 else
   echo "pibox: the gateway forwards nowhere (no routes)" >&2
 fi
+
+# --- Project toolchains (README, "Project toolchains") -----------------------
+# The language versions the project declares, installed by the tools service
+# (which has internet; Pi doesn't) into a shared, read-only volume. Version
+# files come from the working tree, gitignored ones included, so a personal
+# .tool-versions counts. Keeping them right is the user's job: Pi can edit
+# them too, which the installer's limits (verified sources only, no project
+# access) keep low-risk. The installer sees only these files, never the
+# project.
+tool_path=""
+tools_in="$session/tools-in"
+mkdir -p "$tools_in"
+tool_files=()
+for f in .tool-versions mise.toml .mise.toml .node-version .nvmrc .python-version .ruby-version; do
+  # Regular files only, and small ones. A symlink could point anywhere on
+  # this machine, and the installer has internet access. cp -P copies a link
+  # as a link (dangling in the installer) should one appear after the check.
+  [[ -f "$ws/$f" && ! -L "$ws/$f" ]] || continue
+  [[ $(($(wc -c <"$ws/$f"))) -le 65536 ]] || { echo "pibox: $f is over 64 KB; ignoring it" >&2; continue; }
+  cp -P "$ws/$f" "$tools_in/$f"
+  tool_files+=("$f")
+done
+if [[ ${#tool_files[@]} -gt 0 ]]; then
+  echo "pibox: installing the project's toolchains (${tool_files[*]}); the first time can take a few minutes" >&2
+  # -T: no terminal, so stdout carries only the installer's PATH line.
+  if out="$(compose --profile tools run --rm --no-deps -T -v "$tools_in:/in:ro" tools)"; then
+    # Only absolute paths inside the volume reach Pi's PATH. (The regex is in
+    # a variable: bash 3.2 mis-parses it written inline.)
+    path_re='^/opt/mise/[A-Za-z0-9._+/-]+(:/opt/mise/[A-Za-z0-9._+/-]+)*$'
+    if [[ "$out" =~ $path_re && "$out" != */..* ]]; then
+      tool_path="$out"
+      echo "pibox: project toolchains on PATH for bash commands: ${tool_path//:/, }" >&2
+    elif [[ -n "$out" ]]; then
+      echo "pibox: the installer returned an unexpected PATH; starting without project toolchains" >&2
+    fi
+  else
+    echo "pibox: installing the project's toolchains failed (see above); starting without them" >&2
+  fi
+fi
+rm -rf "$tools_in"
 
 pi_args=()
 [[ -n "$model" ]] && pi_args=(--model "$model")

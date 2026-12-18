@@ -51,6 +51,7 @@ Your files (`.env`, `backend/`, `pi/agent/`, `pi/sessions/`) are gitignored, so 
 | **Network** | The sandbox network only: no internet, no LAN, no host. The way out is the [gateway](#the-gateway). |
 | **API keys** | In `.env`, given only to the gateway. Pi never sees them. |
 | **Browser** | If your backend's `mcp.json` lists it: a headless Chromium inside the container, so it reaches only what Pi can (the project's servers on `localhost`, the sandbox network). See [Browser](#browser). |
+| **Project toolchains** | The language versions the project declares, installed outside the sandbox and mounted read-only. See [Project toolchains](#project-toolchains). |
 | **Subagents** | Extra `pi` processes in the same container, with the same access as your session. Each uses the model its agent file names, which may be a different provider from your session's. See [Subagents](#subagents). |
 | **Privileges** | Your user ID, no capabilities, `no-new-privileges`, 512 processes, a throwaway home dir. |
 
@@ -129,6 +130,30 @@ Pi can open a project's own web pages in a headless Chromium, to check that a de
 - **Run Chromium's own sandbox** (`--no-sandbox`). That sandbox needs privileges the container drops on purpose; the container is the boundary.
 
 Subagents don't get the browser: their `tools:` line doesn't name it.
+
+## Project toolchains
+
+pibox gives Pi the language versions a project declares: say Ruby 3.4 for one project and Node 22 for another. There's nothing to set up. Declare the versions, commit, and run `pibox`.
+
+**Declare them** in any of the files [mise](https://mise.jdx.dev) reads: `.tool-versions` (as asdf uses), `mise.toml` (its `[tools]`), `.node-version`, `.nvmrc`, `.python-version` or `.ruby-version`. A project with none of these just gets the image's Node and Python.
+
+**How it works:**
+1. At launch, pibox reads those files from the project folder, gitignored ones included, so a personal `.tool-versions` counts.
+2. A separate installer container (`tools/`) runs `mise install` for them into a Docker volume, `pibox-tools`. It has internet access; Pi never does. A version downloads once, and later launches reuse it.
+3. Pi's container mounts the volume read-only, and the tools come first on `PATH` for Pi's bash commands. Pi itself, its MCP servers and its subagents keep the image's Node.
+
+**What keeps it safe:**
+- **You keep the versions right.** Pi can edit the version files too, and the next launch installs what they say. The limits below keep that low-risk.
+- **The installer never sees your project,** only the version files (regular files, never symlinks), so nothing in the project can leave through it.
+- **Only verified, prebuilt downloads:** mise's core tools (Ruby, Python, Node, Go, Rust, Java and more) and the curated aqua registry. Every other backend is off: those that run plugin scripts, build packages or fetch arbitrary URLs, and `github:`, which downloads any repo's releases. Nothing is compiled: the installer has no compilers, so a version without a prebuilt build fails to install. mise ignores a `mise.toml`'s `[env]`, `[tasks]`, hooks and `[settings]` (safe mode).
+- **Releases less than 14 days old are skipped,** as for pibox's own dependencies. Pin a version that's at least that old.
+
+**What it doesn't do: install a project's dependencies** (gems, npm or pip packages, Go modules). Pi gets the language, not the libraries:
+- **Node:** run `npm install` (or your package manager) on the host, and Pi uses `node_modules` from the project folder. Pi's Node now matches the project's, so native modules built on the host load.
+- **Ruby and Python:** Pi can run scripts and the standard library, but not tests or servers that need gems or packages.
+- **Go and Rust:** builds work if the project vendors its dependencies (`go mod vendor`, `cargo vendor`).
+
+**If installing fails** (no internet, a version that's too new or has no prebuilt build), pibox says so and starts Pi without those tools. To start over, `docker volume rm pibox-tools`.
 
 ## Configure a backend
 
