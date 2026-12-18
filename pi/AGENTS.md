@@ -7,12 +7,24 @@
   has them, and report what you ran and the result. If something fails, say so.
 - Look for project-specific instructions in the workspace's own `AGENTS.md`.
 
+# Reading and searching
+
+Your context window is limited, so read only what you need.
+
+- Find the lines first, then read just those: `rg -n "pattern"` gives line
+  numbers, and `read` with `offset` and `limit` reads that range. Read a whole
+  file only when you need all of it.
+- Use the `grep` and `find` tools if you have them. In bash, use `rg -n` to
+  search and `rg --files` or `fd` to list files. Don't run bash `find` or
+  `grep -r` over the whole tree: they descend into `node_modules` and other
+  ignored paths.
+- If you have the `subagent` tool, hand a question that would mean reading
+  many files to a subagent, so only its summary lands in your context.
+
 # Editing files
 
 - Before every `edit`, `read` the exact lines you are changing. Copy `oldText`
   from that output; never retype it from memory.
-- Keep `oldText` short and unique: one line, or a few lines, when possible.
-  Make one edit per call.
 - `edits` is a JSON array of objects, e.g.
   `[{"oldText": "...", "newText": "..."}]`. Never pass it as a string.
 - To remove or replace a large block, use several small edits, or `write` the
@@ -21,19 +33,15 @@
   and inspect whitespace with `cat -A` or `od -c`, then retry with a shorter
   `oldText`.
 
-# Searching
-
-- Search with `rg` (it skips `.gitignore`d paths like `node_modules`), e.g.
-  `rg -n -i "pattern"`. Do not use `find` or `grep -r` over the whole tree.
-- List files with `rg --files` or `fd`.
-
 # Git
 
 - The workspace is writable, but `.git` is mounted read-only. Read-only git
-  (`status`, `diff`, `log`, `show`) works; anything that writes to `.git`
-  fails.
-- Do not commit, push, reset, rebase, stash, or check out over changes unless
-  the user asks. The user reviews and commits changes themselves.
+  (`status`, `diff`, `log`, `show`) works. Anything that writes to `.git`
+  fails: commit, stash, reset, rebase, switching branches, and restoring
+  files with `git restore` or `git checkout`. If the user asks for one, say
+  it can't run here and give them the command to run themselves.
+- Never run `git clean`. It only deletes files, so it still works here, and
+  it would permanently delete untracked files: new work not yet committed.
 
 # Environment
 
@@ -41,5 +49,6 @@
   `hexdump`, `sqlite3`, and `docker` are not installed. Do not try them.
 - Package installs (`npm install`, `pip install`, `cargo add`, etc.) cannot
   download anything. If a dependency is missing, tell the user instead.
-- Messages starting with `/` that you receive are typos for Pi commands, not
-  paths. Ask what the user meant instead of searching for them.
+- Pi expands its commands (such as `/review`) before you see them. A message
+  that still starts with `/word` is a mistyped command, not a path: ask the
+  user what they meant instead of searching for it.

@@ -87,7 +87,7 @@ Pi can hand a task to a **subagent**: a separate `pi` process with its own conte
 
 **Use it** by asking: "use scout to find where sessions are saved", "run two scouts in parallel: one on the gateway, one on the launcher". Or start a chain with a prompt: `/implement <task>` (scout → planner → worker), `/scout-and-plan <task>`, `/implement-and-review <task>`. `Ctrl+O` expands a subagent's output.
 
-**See your agents.** At startup pibox lists them in one line. `/agents` shows what each does, its model and its tools. Prompts such as `/implement` aren't agents: they're prompt templates (`pi/agent/prompts/`) that tell Pi which agents to run. Keep only the agents you use, and delete the prompts that name the others.
+**See your agents.** At startup pibox lists them in one line. `/agents` shows what each does, its model and its tools. The model gets the same list in its system prompt, so it can delegate without being told which agents exist. Prompts such as `/implement` aren't agents: they're prompt templates (`pi/agent/prompts/`) that tell Pi which agents to run. Keep only the agents you use, and delete the prompts that name the others.
 
 **Agents** are Markdown files in `pi/agent/agents/`:
 ```markdown
@@ -106,6 +106,7 @@ The agent's instructions (added to its system prompt).
 - **Its model's provider sees what the subagent sees.** A subagent on a cloud model sends its task, and every file it reads, to that provider, even if your session is on a local model. A subagent on a local model keeps those on your machine or network; only its final answer goes back into your session, and from there to your session's model.
 - **Only your own agents run.** Pi's extension can also run agents from a project's `.pi/agents/`. pibox blocks that, because a repo's agent file could name a cloud model and send the repo's code there.
 - **No nesting.** A subagent can't start subagents.
+- **Its instructions:** its agent file and the project's `AGENTS.md`. Not `pi/AGENTS.md`, which is written for the main session (editing, running tests), so put anything a subagent needs in its agent file.
 - **Up to 4 at a time** (8 per parallel request). A local model server with fewer slots queues the rest.
 
 The tool is Pi's own example extension, shipped in the pinned Pi package, loaded through a short pibox wrapper (`pi/extensions/subagent/index.ts`) that adds the last three limits. Both are in the image, read-only, so Pi can't change them. Agent files and prompts are in `pi/agent/`, so changes to them go through the [exit review](#config-changes-need-your-approval).

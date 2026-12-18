@@ -18,9 +18,17 @@
 //    prompt doesn't stop this: the model can switch it off with a tool
 //    argument.
 //
-// It also lists your agents: one line at startup, and in full with /agents.
-// Pi lists prompt templates at startup but knows nothing of agents, which
-// only this extension uses.
+// It also lists your agents, since Pi itself knows nothing of them: to you,
+// in one line at startup and in full with /agents; and to the model, in a
+// <subagents> section of the system prompt. The tool's own description names
+// no agents, so without that the model wouldn't know which exist, and it
+// suggests project agents, which limit 2 blocks.
+//
+// In a subagent, it drops pibox's shared instructions (pi/AGENTS.md, mounted
+// at /AGENTS.md) from the system prompt. They're written for the main
+// session: editing rules for a tool subagents don't have, and "run the
+// tests" next to an agent prompt that forbids it. Each agent file carries
+// what its agent needs instead. The project's own AGENTS.md stays.
 //
 // This file is copied into the image read-only (pi/Dockerfile), so Pi can't
 // change it from inside the sandbox.
@@ -33,11 +41,23 @@ const MARK = "PIBOX_SUBAGENT_CHILD";
 // which load extensions again in the same process, still see this process
 // as the top-level one.
 const ROOT = Symbol.for("pibox.subagent.root");
+// Where docker-compose.yml mounts pi/AGENTS.md.
+const SHARED_AGENTS_MD = "/AGENTS.md";
 
 export default function (pi: ExtensionAPI) {
 	const g = globalThis as Record<symbol, unknown>;
 	if (g[ROOT] === undefined) g[ROOT] = process.env[MARK] !== "1";
-	if (!g[ROOT]) return;
+	if (!g[ROOT]) {
+		// A subagent. The prompt is rebuilt from these options after this
+		// hook, so removing the entry removes the file from the prompt.
+		// See docs/extensions.md, "before_agent_start", in the pinned Pi package.
+		pi.on("before_agent_start", (event) => {
+			const files = event.systemPromptOptions.contextFiles;
+			const shared = files.findIndex((f) => f.path === SHARED_AGENTS_MD);
+			if (shared !== -1) files.splice(shared, 1);
+		});
+		return;
+	}
 	// Inherited by every process this one starts, subagents included.
 	process.env[MARK] = "1";
 
@@ -56,6 +76,23 @@ export default function (pi: ExtensionAPI) {
 			`Subagents: ${list.map((a) => a.name).join(", ")}. /agents shows what each does and its model.`,
 			"info",
 		);
+	});
+
+	// Before every run, so edits to the agent files apply on the next prompt.
+	// Setting a section (not returning a new systemPrompt) lets Pi send only
+	// what changed, which is nothing on most turns.
+	// See docs/extensions.md, "before_agent_start", in the pinned Pi package.
+	pi.on("before_agent_start", (event, ctx) => {
+		const list = agents(ctx.cwd);
+		if (list.length === 0) return;
+		event.systemPromptOptions.sections.subagents = [
+			"The `subagent` tool runs these agents. Each works in its own context window, " +
+				"and only its final answer comes back to you:",
+			...list.map((a) => `- ${a.name} (${a.model ?? "your model"}): ${a.description}`),
+			"Use only these names, and leave `agentScope` unset: project agents (.pi/agents/) are disabled here.",
+			"To keep your own context small, hand a search that would mean reading many files " +
+				"to an agent whose description fits.",
+		].join("\n");
 	});
 
 	pi.registerCommand("agents", {
