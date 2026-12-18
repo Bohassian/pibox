@@ -85,7 +85,9 @@ docker compose logs -f gateway    # from the pibox checkout
 | Field | Meaning |
 |---|---|
 | `url` | The server's MCP endpoint: by container name, or through the gateway |
-| `exposure` | `direct`: Pi sees each tool individually (see Pi's `docs/mcp.md` for other options) |
+| `command`, `args` | Instead of `url`: a program Pi starts inside its container, such as the `browser` server |
+| `exposure` | `direct`: Pi sees each tool individually. `deferred`: Pi loads them when it needs them (see Pi's `docs/mcp.md` for other options) |
+| `toolExposure` | Per-tool overrides of `exposure`, e.g. `"hidden"` for a tool your model can't use |
 | `description` | What the server is for, shown to Pi |
 
 **An MCP server outside the sandbox network,** especially one that needs a token, goes through the gateway:

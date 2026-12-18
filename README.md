@@ -50,6 +50,7 @@ Your files (`.env`, `backend/`, `pi/agent/`, `pi/sessions/`) are gitignored, so 
 | **Models, tools, routes** | What your backend lists, read-only, so Pi can't repoint itself. |
 | **Network** | The sandbox network only: no internet, no LAN, no host. The way out is the [gateway](#the-gateway). |
 | **API keys** | In `.env`, given only to the gateway. Pi never sees them. |
+| **Browser** | If your backend's `mcp.json` lists it: a headless Chromium inside the container, so it reaches only what Pi can (the project's servers on `localhost`, the sandbox network). See [Browser](#browser). |
 | **Subagents** | Extra `pi` processes in the same container, with the same access as your session. Each uses the model its agent file names, which may be a different provider from your session's. See [Subagents](#subagents). |
 | **Privileges** | Your user ID, no capabilities, `no-new-privileges`, 512 processes, a throwaway home dir. |
 
@@ -110,6 +111,24 @@ The agent's instructions (added to its system prompt).
 - **Up to 4 at a time** (8 per parallel request). A local model server with fewer slots queues the rest.
 
 The tool is Pi's own example extension, shipped in the pinned Pi package, loaded through a short pibox wrapper (`pi/extensions/subagent/index.ts`) that adds the last three limits. Both are in the image, read-only, so Pi can't change them. Agent files and prompts are in `pi/agent/`, so changes to them go through the [exit review](#config-changes-need-your-approval).
+
+## Browser
+
+Pi can open a project's own web pages in a headless Chromium, to check that a dev server it started works: navigate, read the page, click, fill forms, and read console messages and network requests.
+
+**Turn it on** with the `browser` server in `backend.example/mcp.json`. Chromium and the server (Microsoft's [Playwright MCP](https://github.com/microsoft/playwright-mcp)) are already in the image.
+
+**How it works:**
+- **It runs inside the Pi container,** so `http://localhost:<port>` reaches the servers Pi starts there. Start each service in the background, on its own port, and the browser can visit all of them.
+- **It reads pages as text** (an accessibility snapshot: elements, roles, labels), so it works with models that can't see images. Screenshots are hidden until your model handles images: remove the `toolExposure` line, and set `--image-responses` to `allow`.
+- **Its tools load on demand** (`"exposure": "deferred"`). Pi sees one line about the server until it needs the browser, which keeps about 25 tool definitions out of every request.
+- **A fresh profile each session** (`--isolated`): no saved cookies or logins.
+
+**What it can't do:**
+- **Reach the internet.** It has the same network as Pi, so a page that loads data from a cloud API (a hosted CMS, auth, analytics) won't get it. It suits self-contained projects: a local server with local data.
+- **Run Chromium's own sandbox** (`--no-sandbox`). That sandbox needs privileges the container drops on purpose; the container is the boundary.
+
+Subagents don't get the browser: their `tools:` line doesn't name it.
 
 ## Configure a backend
 
