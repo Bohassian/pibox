@@ -21,7 +21,7 @@ services:
   pi:
     build:
       context: ./pi
-    image: pibox-pi:1.5.0-6
+    image: pibox-pi:1.8.0-1
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     working_dir: ${PI_WORKDIR:-/workspace}
     stdin_open: true
@@ -31,7 +31,7 @@ services:
       # Belt and braces: the network already blocks egress.
       PI_OFFLINE: "1"
       PI_SKIP_VERSION_CHECK: "1"
-      PI_TELEMETRY: "0"
+      # (Pi 1.7.0 removed telemetry, and PI_TELEMETRY with it.)
       # Docker adds proxy settings to containers when a proxy is configured
       # (Docker Desktop, or ~/.docker/config.json), and Pi would send every
       # request, the gateway's included, to a proxy it can't reach. Pi only
@@ -98,7 +98,7 @@ services:
   tools:
     build:
       context: ./tools
-    image: pibox-tools:2026.12.2-4
+    image: pibox-tools:2026.12.2-5
     profiles: [tools]
     # Root, so it can write the volume Docker creates root-owned, but with
     # every capability dropped. What it writes is read-only to Pi and never
@@ -119,7 +119,7 @@ services:
   gateway:
     build:
       context: ./gateway
-    image: pibox-gateway:2.11.7-1
+    image: pibox-gateway:2.11.9-1
     # Any non-root user: it writes nothing to the host.
     user: "65534:65534"
     read_only: true

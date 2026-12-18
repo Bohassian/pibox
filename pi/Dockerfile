@@ -2,14 +2,14 @@
 # internal (no route off the host): it reaches only the model and MCP servers
 # attached to that network. Only the project folder in PI_WORKSPACE is mounted.
 #
-# Node 24.22.2 (released 2026-10-27) on Debian 13, pinned by digest (the
-# multi-arch index, so amd64 and arm64 both resolve). This digest was
-# published 2026-11-05, a rebuild of the same Node release with Debian
-# updates; local_mcp pins the same one. 24.22.3 (2026-11-10) is a security
-# release fixing HTTP/2 and TLS issues; Pi here speaks plain HTTP/1.1 to
-# containers on the sandbox network only, so it waits until 2026-11-24 like
-# any other release. How to bump: MAINTAINING.md, "Updating dependencies".
-FROM node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d
+# Node 24.23.0 (released 2026-11-30) on Debian 13, pinned by digest (the
+# multi-arch index, so amd64 and arm64 both resolve). The digest was published
+# 2026-12-01. tools/Dockerfile uses the same one; keep local_mcp's in step.
+# 24.24.0 (2026-12-07) is a security release for TLS, HTTP/2, crypto and
+# proxy handling; Pi here speaks plain HTTP/1.1 to containers on the sandbox
+# network only, so it waits until 2026-12-21 like any other release. How to
+# bump: MAINTAINING.md, "Updating dependencies".
+FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
 
 # git for diffs/history, ripgrep + fd so Pi never tries to download them.
 # chromium for the browser MCP server (backend.example/mcp.json, "browser"):
@@ -24,11 +24,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && rm -rf /var/lib/apt/lists/*
 
 # Pi's version is pinned in package.json and its whole dependency tree, with
-# integrity hashes, in package-lock.json. Pi 1.5.0 (released 2026-11-02) is an
-# approved exception to the 14-day rule (it clears the 1.4.0 audit findings in
-# undici/minimatch); the lock was resolved with --before=2026-11-03, and the
-# packages it pulled in under 14 days old are listed in MAINTAINING.md,
-# "Dependencies". Bump deliberately after re-reviewing, and regenerate the
+# integrity hashes, in package-lock.json. Pi 1.8.0 (released 2026-12-03); the
+# lock was resolved with --before=2026-12-04, so every package in it is past
+# the 14-day rule. Bump deliberately after re-reviewing, and regenerate the
 # lockfile (MAINTAINING.md).
 # .npmrc turns install scripts off; --ignore-scripts says so again here. None
 # of the dependency install scripts are needed at runtime.
