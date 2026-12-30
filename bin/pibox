@@ -206,6 +206,73 @@ guard_overlap "$root" "pibox itself"
 [[ -e "$ws/.git" ]] || die "$ws is not a git repo; git init and commit first"
 [[ $# -gt 0 ]] && shift
 
+# --- Secret files, hidden from Pi (README, "Hidden secret files") -----------
+# Untracked files and folders named like secrets are covered, in the sandbox,
+# by an empty read-only file or folder. The real ones stay as they are on the
+# host. Files git tracks stay visible: Pi can read them from the history
+# anyway. Dependency installs aren't searched: packages ship test keys and CA
+# bundles, not your secrets. Names match without regard to case.
+hide_files=(.env '.env.*' '*.env' .envrc .npmrc .pypirc .netrc .git-credentials
+  '*.pem' '*.key' '*.p12' '*.pfx' '*.jks' '*.keystore'
+  'id_rsa*' 'id_dsa*' 'id_ecdsa*' 'id_ed25519*'
+  credentials.json 'service-account*.json' '*.tfvars' '*.tfstate' '*.tfstate.*')
+hide_dirs=(.aws .ssh .gnupg .docker secrets .secrets)
+# More from PIBOX_HIDE: names or globs, separated by spaces; a trailing / means
+# a folder. (read doesn't expand globs, so they reach find as written.)
+read -ra extra <<<"$(cfg PIBOX_HIDE)"
+for p in ${extra[@]+"${extra[@]}"}; do
+  case "$p" in
+    */) p="${p%/}" kind=dir ;;
+    *) kind=file ;;
+  esac
+  case "$p" in
+    "" | */*) die "PIBOX_HIDE: '$p' isn't a name: patterns match file and folder names, never paths" ;;
+  esac
+  if [[ $kind == dir ]]; then hide_dirs+=("$p"); else hide_files+=("$p"); fi
+done
+
+# Whether git tracks $1 (a path in the project), or anything under it.
+# A git error leaves the output empty, so the path counts as untracked and is
+# hidden: when unsure, hide. core.fsmonitor off: no hook of the repo's runs.
+tracked() {
+  [[ -n "$(git -C "$ws" -c core.fsmonitor=false ls-files -- ":(literal)$1" 2>/dev/null | head -n1)" ]]
+}
+command -v git >/dev/null && git -C "$ws" -c core.fsmonitor=false rev-parse --git-dir >/dev/null 2>&1 ||
+  echo "pibox: couldn't ask git which files it tracks; hiding every secret-named file, tracked or not" >&2
+
+names=()
+for p in "${hide_dirs[@]}"; do names+=(-o -iname "$p"); done
+dir_test=("${names[@]:1}")
+names=()
+for p in "${hide_files[@]}"; do names+=(-o -iname "$p"); done
+file_test=("${names[@]:1}")
+found=()
+while IFS= read -r -d '' f; do
+  found+=("${f#"$ws"/}")
+done < <(find "$ws" -mindepth 1 \
+  \( -name .git -o -name node_modules -o -name .venv -o -name venv -o -name site-packages \) -prune \
+  -o -type d \( "${dir_test[@]}" \) -prune -print0 \
+  -o -type f \( "${file_test[@]}" \) -print0)
+
+hidden=()
+for rel in ${found[@]+"${found[@]}"}; do
+  if ! tracked "$rel"; then
+    hidden+=("$rel")
+  elif [[ -d "$ws/$rel" ]]; then
+    # A secrets folder that's partly in git: hide the files in it git
+    # doesn't track.
+    while IFS= read -r -d '' f; do
+      f="${f#"$ws"/}"
+      tracked "$f" || hidden+=("$f")
+    done < <(find "$ws/$rel" -type f -print0)
+  fi
+done
+for rel in ${hidden[@]+"${hidden[@]}"}; do
+  case "$rel" in
+    *:* | *$'\n'*) die "can't hide $rel: Docker can't mount a path containing ':' or a newline; rename it" ;;
+  esac
+done
+
 # --- Configuration ----------------------------------------------------------
 read -ra docker <<<"$(cfg PIBOX_DOCKER)"
 [[ ${#docker[@]} -gt 0 ]] || docker=(docker)
@@ -299,6 +366,20 @@ workdir="/workspace/$hash/$(basename "$ws" | tr -c 'A-Za-z0-9._\n-' '-')"
 sessions="$root/pi/sessions/$(basename "$ws")-$hash"
 mkdir -p "$sessions"
 
+# What covers each hidden secret: empty, and read-only to Pi.
+hide_mounts=()
+: >"$session/empty-file"
+mkdir "$session/empty-dir"
+chmod 444 "$session/empty-file"
+chmod 555 "$session/empty-dir"
+for rel in ${hidden[@]+"${hidden[@]}"}; do
+  if [[ -d "$ws/$rel" ]]; then
+    hide_mounts+=(-v "$session/empty-dir:$workdir/$rel:ro")
+  else
+    hide_mounts+=(-v "$session/empty-file:$workdir/$rel:ro")
+  fi
+done
+
 # --- When Pi exits: stop the gateway if unused, then review config changes --
 on_exit() {
   # The last session out stops the gateway, so nothing holds your API keys or
@@ -341,6 +422,12 @@ if [[ -n "$routes" ]]; then
   esac
 else
   echo "pibox: the gateway forwards nowhere (no routes)" >&2
+fi
+
+if [[ ${#hidden[@]} -gt 0 ]]; then
+  echo "pibox: hidden from Pi (empty and read-only in the sandbox): $(printf '%s, ' "${hidden[@]}" | sed 's/, $//')" | cat -v >&2
+else
+  echo "pibox: no secret-named files found to hide (README, \"Hidden secret files\")" >&2
 fi
 
 # --- Project toolchains (README, "Project toolchains") -----------------------
@@ -392,5 +479,6 @@ pi_args=()
 agent_dir="$session/agent"
 compose run --rm --no-deps \
   -v "$ws/.git:$workdir/.git:ro" \
+  ${hide_mounts[@]+"${hide_mounts[@]}"} \
   -v "$sessions:/pi-sessions" -e PI_CODING_AGENT_SESSION_DIR=/pi-sessions \
   pi ${pi_args[@]+"${pi_args[@]}"} "$@"

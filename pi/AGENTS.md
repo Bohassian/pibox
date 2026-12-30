@@ -58,6 +58,10 @@ Your context window is limited, so read only what you need.
 - To keep a server running while you work, start it in the background with
   its output in a log: `npm run dev > /tmp/dev.log 2>&1 &`. Check the log for
   its port, and stop it with `kill` when you're done.
+- Files that hold secrets (`.env`, keys, credentials) are hidden from you on
+  purpose: they read as empty, and you can't change them. Don't try to work
+  around this or recreate them. If a task needs a value from one, ask the
+  user.
 - Pi expands its commands (such as `/review`) before you see them. A message
   that still starts with `/word` is a mistyped command, not a path: ask the
   user what they meant instead of searching for it.
