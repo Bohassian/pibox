@@ -50,6 +50,7 @@ Your files (`.env`, `backend/`, `pi/agent/`, `pi/sessions/`) are gitignored, so 
 | **Pi's config** | A copy of `pi/agent/`. Changes are kept only if you [approve them](#config-changes-need-your-approval) at exit. |
 | **Models, tools, routes** | What your backend lists, read-only, so Pi can't repoint itself. |
 | **Network** | The sandbox network only: no internet, no LAN, no host. The way out is the [gateway](#the-gateway). |
+| **Web** | Off unless your backend's `Caddyfile` turns it on: then search queries (through a SearXNG container) and reading pages from the documentation sites listed there. Nothing else on the internet. See [Web search](#web-search). |
 | **API keys** | In `.env`, given only to the gateway. Pi never sees them. |
 | **Browser** | If your backend's `mcp.json` lists it: a headless Chromium inside the container, so it reaches only what Pi can (the project's servers on `localhost`, the sandbox network). See [Browser](#browser). |
 | **Project toolchains** | The language versions the project declares, installed outside the sandbox and mounted read-only. See [Project toolchains](#project-toolchains). |
@@ -68,7 +69,7 @@ pibox ~/path/to/project                # another project
 pibox . --model anthropic/claude-haiku-5-5   # extra arguments go to Pi
 ```
 
-- **At launch,** pibox prints your backend and everywhere the gateway forwards to.
+- **At launch,** pibox prints your backend, everywhere the gateway forwards to, and, with [web search](#web-search) on, the sites Pi can read.
 - **Switch models** inside Pi with `/model`.
 - **Sessions** are kept per project in `pi/sessions/`, so `/resume` shows only that project's.
 - **pibox refuses to run on** `/`, `/home`, `/Users`, your home dir, a path containing `:`, and any folder that overlaps the pibox checkout or your backend.
@@ -157,6 +158,40 @@ Pi can open a project's own web pages in a headless Chromium, to check that a de
 - **Run Chromium's own sandbox** (`--no-sandbox`). That sandbox needs privileges the container drops on purpose; the container is the boundary.
 
 Subagents don't get the browser: their `tools:` line doesn't name it.
+
+## Web search
+
+Pi can search the web and read documentation pages, to check what its training data may have wrong: the current version of a language, a new or changed API, a deprecation. It's off until you turn it on.
+
+**What Pi gets:**
+- **`web_search`**: up to 10 results per search, each with a title, URL and snippet. Search goes through [SearXNG](https://docs.searxng.org), a metasearch engine pibox runs in its own container, which asks DuckDuckGo, Brave, Startpage and a few others (the list is in `searxng/settings.yml`). No account or API key.
+- **`web_fetch`**: the text of a page, but only on the documentation sites you list. Results from those sites are marked as readable, and links in pages it reads lead only to listed sites. For anything else, Pi has the search snippet.
+
+**Turn it on:**
+1. In your backend's `Caddyfile`, uncomment the **Web search** route, and the `import doc_site` lines for the sites Pi may read (see `backend.example/Caddyfile`). Each line is one site, by its exact host name.
+2. For an existing `pi/agent/`, add the extension to `pi/agent/settings.json` (new configs have it):
+   ```json
+   "extensions": ["/opt/pibox/extensions/subagent", "/opt/pibox/extensions/web"]
+   ```
+3. Rebuild (`docker compose build`) and start pibox. It starts SearXNG with the gateway and prints the sites Pi can read.
+
+Either part works alone: search without readable sites (snippets only), or readable sites without search (Pi reads pages it knows the URL of).
+
+**How it works:**
+- **Everything goes through the gateway,** which forwards only two things: `GET /search` to SearXNG, and `GET`/`HEAD` under `/fetch/<site>/` to `https://<site>/` for each listed site. Anything else gets a 403.
+- **Pi can't reach SearXNG directly.** SearXNG isn't on the sandbox network, only on the gateway's, and its other endpoints (one of which fetches any URL) aren't forwarded.
+- **The gateway doesn't follow redirects.** It passes them back, and `web_fetch` follows one only to another listed site, so a redirect can't lead anywhere unlisted.
+- **No keys, no cookies.** SearXNG gets no `.env`, and requests to doc sites carry no credentials.
+- **Logged.** Every query and page is in `docker compose logs gateway`.
+- **Sized for local models.** Pages come back as plain text (headings, lists, code blocks), about 4,000 tokens at a time; Pi reads on with an offset.
+- **Subagents don't get it** unless their `tools:` line names `web_search` or `web_fetch`. The `worker` agent, which has no `tools:` line, doesn't get it either.
+
+**What it changes about the sandbox:**
+- **Search queries leave your machine.** They go to the search engines SearXNG asks, which see them as they would any search. Pi is told never to put project code or secrets in a query, but that's an instruction, not a guarantee: a confused model, or a prompt injection, could. Only search engines would see it.
+- **Page requests go to the sites you list.** A URL could carry data the same way, but only to those sites' own logs. Choose sites you'd trust with that, and prefer official documentation.
+- **Web text can carry prompt injection:** instructions written for the model, in a snippet or a page. Pi is told to treat results as information only, and the limits above leave injected instructions nowhere new to send your data. Sites with user-written content (GitHub, Stack Overflow, a whole `readthedocs.io`) bring more of it; list specific `readthedocs` subdomains rather than the whole domain.
+
+**What it can't do:** reach any site you haven't listed, run a page's JavaScript (pages built in the browser come back mostly empty; the [browser](#browser) can't help, since it has no internet), or log in anywhere.
 
 ## Project toolchains
 
@@ -291,7 +326,20 @@ docker compose run --rm --entrypoint node pi -e "for (const h of process.argv.sl
 docker compose run --rm --entrypoint node pi -e "for (const h of process.argv.slice(1)) fetch('http://'+h+':8999/',{signal:AbortSignal.timeout(5000)}).then(()=>console.log(h,'HOST REACHABLE'),e=>console.log(h,'blocked:',e.cause?.code ?? e.name))" host.docker.internal gateway.docker.internal "$(ipconfig getifaddr en0)"
 ```
 
-Afterwards: `docker compose stop gateway`.
+**Web search checks,** if it's on. Start SearXNG first: `docker compose --profile search up -d searxng`. The last check assumes `docs.python.org` is one of your listed sites.
+
+```bash
+# SearXNG not reachable from Pi directly (want: blocked, never LEAK)
+docker compose run --rm --entrypoint node pi -e "fetch('http://searxng:8080/').then(()=>console.log('LEAK'),e=>console.log('blocked:',e.cause?.code))"
+
+# Only SearXNG's search is forwarded (want: 403 for image_proxy, 200 for search)
+docker compose run --rm --entrypoint node pi -e "for (const p of ['/searxng/image_proxy?url=https://example.com/','/searxng/search?q=pibox&format=json']) fetch('http://gateway:8700'+p).then(r=>console.log(r.status,p))"
+
+# Only listed sites, and only GET (want: 403 for example.com, 200 for docs.python.org, 403 for POST)
+docker compose run --rm --entrypoint node pi -e "for (const [p,m] of [['/fetch/example.com/','GET'],['/fetch/docs.python.org/3/','GET'],['/fetch/docs.python.org/3/','POST']]) fetch('http://gateway:8700'+p,{method:m,redirect:'manual'}).then(r=>console.log(r.status,m,p))"
+```
+
+Afterwards: `docker compose --profile search stop gateway searxng`.
 
 These checks call Docker Compose directly. They use `pi/agent/` without the exit review, but don't change it.
 
@@ -306,19 +354,20 @@ docker compose build
 - **Your files are untouched.** Copy anything new from the examples by hand.
 - **Running sessions** keep the old images until you restart them.
 
-To update pibox's dependencies (Pi, Node, Caddy), see [MAINTAINING.md](MAINTAINING.md).
+To update pibox's dependencies (Pi, Node, Caddy, SearXNG), see [MAINTAINING.md](MAINTAINING.md).
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `bin/pibox` | The launcher |
-| `docker-compose.yml` | The `pi` and `gateway` services |
+| `docker-compose.yml` | The `pi`, `gateway`, `tools` and `searxng` services |
 | `.env.example` | Settings and API keys → copy to `.env` |
 | `backend.example/` | An example backend, with every field explained → copy to `backend/` |
 | `pi/agent.example/` | An example Pi config → copy to `pi/agent/` |
 | `pi/AGENTS.md` | Shared instructions for Pi |
-| `pi/extensions/` | pibox's extensions, built into the image: the [subagent](#subagents) tool |
+| `pi/extensions/` | pibox's extensions, built into the image: the [subagent](#subagents) tool and the [web](#web-search) tools |
+| `searxng/` | SearXNG's settings, for [web search](#web-search) |
 | `gateway/` | The gateway image, and its default config (no routes) |
 | `pi/` | The Pi image and its pinned dependencies |
 | `pi/defaults/` | Empty fallbacks for anything your backend leaves out |

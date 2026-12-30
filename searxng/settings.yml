@@ -1,0 +1,55 @@
+# SearXNG's settings for pibox's web search (README, "Web search").
+# Mounted read-only into the searxng service (docker-compose.yml). Only the
+# gateway can reach SearXNG, and the gateway forwards only GET /search, so
+# Pi gets search results and nothing else of SearXNG.
+#
+# Everything not set here keeps SearXNG's defaults:
+# https://docs.searxng.org/admin/settings/index.html
+use_default_settings:
+  engines:
+    # The engines your queries go to. Fewer than SearXNG's ~200 defaults, so
+    # results are steadier and fewer services see what Pi searches for. Add
+    # an engine's name here to use it (names: SearXNG's searx/settings.yml);
+    # one that SearXNG disables by default also needs an entry under
+    # `engines:` below.
+    keep_only:
+      - duckduckgo
+      - brave
+      - startpage
+      - mojeek
+      - wikipedia
+      - mdn
+      - github
+      - stackoverflow
+      - pypi
+
+general:
+  instance_name: pibox
+
+server:
+  # The secret signs image-proxy URLs and cookies, which pibox doesn't use.
+  # The service sets a random one each start (SEARXNG_SECRET,
+  # docker-compose.yml), so nothing is stored.
+  # Only the gateway calls SearXNG, so its bot limiter has nothing to do.
+  limiter: false
+  public_instance: false
+  # Off: the image proxy fetches any URL it's given.
+  image_proxy: false
+  method: GET
+
+search:
+  # JSON only: the web_search tool is the one client.
+  formats:
+    - json
+  safe_search: 0
+  autocomplete: ""
+  favicon_resolver: ""
+
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 8.0
+
+engines:
+  # Disabled in SearXNG's defaults; turned on here.
+  - name: brave
+    disabled: false

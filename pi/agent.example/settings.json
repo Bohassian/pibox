@@ -1,5 +1,6 @@
 {
   "extensions": [
-    "/opt/pibox/extensions/subagent"
+    "/opt/pibox/extensions/subagent",
+    "/opt/pibox/extensions/web"
   ]
 }

@@ -21,6 +21,26 @@
 	auto_https off
 }
 
+# One doc site Pi may read pages from, for the web_fetch tool (README, "Web
+# search"). Used below as `import doc_site <host>`, one line per site. It
+# forwards GET and HEAD under /fetch/<host>/ to https://<host>/, and nothing
+# else. Redirects come back to Pi unfollowed, and Pi follows one only to
+# another listed site, so a redirect can't lead anywhere unlisted.
+(doc_site) {
+	@doc_{args[0]} {
+		path /fetch/{args[0]}/*
+		method GET HEAD
+	}
+	handle @doc_{args[0]} {
+		uri strip_prefix /fetch/{args[0]}
+		reverse_proxy https://{args[0]} {
+			header_up Host {upstream_hostport}
+			header_up -Authorization
+			header_up -Cookie
+		}
+	}
+}
+
 :8700 {
 	# Every request, with its route, status and size: docker compose logs gateway
 	log {
@@ -100,6 +120,37 @@
 	# 		flush_interval -1
 	# 	}
 	# }
+
+	# --- Web search (README, "Web search") ------------------------------------
+	# Search queries go to the searxng service, which pibox starts while this
+	# route is uncommented. SearXNG sends each query to the search engines in
+	# searxng/settings.yml (DuckDuckGo, Brave, Startpage, ...). Only its search
+	# endpoint is forwarded: SearXNG's other endpoints include an image proxy
+	# that fetches any URL.
+	#
+	# @searxng {
+	# 	path /searxng/search
+	# 	method GET
+	# }
+	# handle @searxng {
+	# 	uri strip_prefix /searxng
+	# 	reverse_proxy searxng:8080
+	# }
+
+	# --- Doc sites Pi may read (web_fetch) ------------------------------------
+	# One line per site: its exact host name (docs.python.org, not python.org;
+	# www.example.com and example.com are different sites). Pi can read any
+	# page on a listed site and nothing elsewhere; search results from other
+	# sites show only their snippets. Prefer official documentation: sites
+	# with user-written content (github.com, stackoverflow.com, a whole
+	# readthedocs.io) bring more text that could carry instructions aimed at
+	# Pi. Pi's requests to these sites never carry your keys or cookies.
+	#
+	# import doc_site docs.python.org
+	# import doc_site go.dev
+	# import doc_site doc.rust-lang.org
+	# import doc_site developer.mozilla.org
+	# import doc_site nodejs.org
 
 	handle {
 		respond "pibox gateway: no route for this request" 403

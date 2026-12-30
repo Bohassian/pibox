@@ -16,6 +16,7 @@ Supply-chain rules are in `AGENTS.md`:
 | Node (Pi's and the tools installer's base image) | `pi/Dockerfile`, `tools/Dockerfile` | `node:24.23.0-trixie-slim`, by digest | 2026-11-30; digest 2026-12-01 |
 | Caddy (the gateway) | `gateway/Dockerfile` | `caddy:2.11.9-alpine`, by digest | 2026-11-05; digest 2026-11-13 |
 | Playwright MCP (the browser server) | `pi/package.json`, `pi/package-lock.json` | `@playwright/mcp@0.0.86`, with `playwright` and `playwright-core` `1.66.0-alpha-2026-11-18` (pinned exactly by it) | 2026-11-18 |
+| SearXNG (web search) | `docker-compose.yml`, by digest | `searxng/searxng:2026.12.16-8394d4f5b` | 2026-12-16 |
 | mise (the toolchain installer) | `tools/Dockerfile`, by checksum per architecture | `v2026.12.2` | 2026-12-03 |
 | Debian packages (`git`, `ripgrep`, `fd-find`, `chromium`, `python3`) | not pinned | what Debian 13 ships at build time | |
 
@@ -29,6 +30,8 @@ Supply-chain rules are in `AGENTS.md`:
 - **Playwright and Chromium versions.** `playwright-core` 1.66 is built for Chromium 159; the image uses Debian's Chromium, which follows Chrome stable. Playwright usually works across nearby versions, but only its own build is guaranteed. If the browser server fails to drive Chromium after a Debian update or a Playwright bump, compare the two versions first (`chromium --version` in the image, `browsers.json` in `playwright-core`). Tested together: Debian's Chromium 156.0.8078.149 with Playwright 1.66.0-alpha-2026-11-18 (2026-12-18). Playwright and its MCP server have no install scripts.
 - **mise** is pinned by SHA-256 for each architecture. To bump: pick a release at least 14 days old, download its `SHASUMS256.asc`, check it with GPG against mise's release key (fingerprint `24853EC9F655CE80B48E6C3A8B81C9D17413A06D`, from [mise's install docs](https://mise.jdx.dev/installing-mise.html)), and copy the `linux-x64` and `linux-arm64` lines into `tools/Dockerfile`. Then bump the `pibox-tools` image tag. The toolchains it installs are not pinned by pibox: projects choose them, and mise skips any less than 14 days old.
 - **The tools image shares the Pi image's base digest.** Bump them together: mise's installs can depend on the system they were installed on, and Pi runs them.
+- **SearXNG has no versioned releases.** Each image is tagged `<build date>-<commit>`, and the date is the release date for the 14-day rule. Its settings (`searxng/settings.yml`) name engines and options; after a bump, check that SearXNG still starts with them (`docker compose --profile search up searxng` shows errors) and that the web search checks in the README pass. Engines break as search sites change, which is the usual reason to bump.
+- **The web extension** (`pi/extensions/web/index.ts`) uses only Pi's extension API and Node's `fetch`. After a Pi bump, check that `web_search` and `web_fetch` still appear in a session with web search on.
 - **Debian packages aren't pinned.** Debian stable only takes security and bug fixes, so a rebuild picks those up.
 
 **Waiting for the 14-day cutoff:**
@@ -63,6 +66,16 @@ git diff pi/package-lock.json    # review what moved
 - **The cutoff** makes npm pick only versions published before it, unless Pi's own pins require something newer. List those under the exception.
 - **The subagent extension** (`pi/extensions/subagent/index.ts`) imports Pi's `examples/extensions/subagent/index.ts` by its path in the image. After a bump, check that the file is still there and still exports the tool as its default, read the changelog for changes to it (for example its tool parameters: the wrapper blocks any `agentScope` other than `"user"`), and run a subagent in a real session.
 - **A new package with an install script:** check it with `npm view <pkg> scripts`. Scripts never run here, so a package that needs one installs cleanly, then fails.
+
+### SearXNG
+
+Pick the newest tag at least 14 days old from [Docker Hub](https://hub.docker.com/r/searxng/searxng/tags), and pin it with its digest (the multi-arch index) in `docker-compose.yml`, the same way as below:
+
+```bash
+docker buildx imagetools inspect searxng/searxng:YYYY.M.D-<commit> | grep -m1 Digest
+```
+
+Update the date in the service's comment and in the table above. The image is pulled, not built, so there's no pibox tag to bump.
 
 ### Node or Caddy (base images)
 
