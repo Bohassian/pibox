@@ -36,8 +36,10 @@ RUN npm ci --ignore-scripts --omit=dev
 ENV PATH=/opt/pi/node_modules/.bin:$PATH
 
 # pibox's own extensions, owned by root so Pi (running as your user) can't
-# change them. pi/agent.example/settings.json loads the subagent one (README,
-# "Subagents"); it wraps the example that ships in the Pi package above.
+# change them. pi/agent.example/settings.json loads both: subagent (README,
+# "Subagents"), which wraps the example that ships in the Pi package above,
+# and web (README, "Web search"), which adds web_search and web_fetch when the
+# gateway has routes for them.
 COPY extensions /opt/pibox/extensions
 
 # Puts the project's toolchains on PATH for bash commands only (BASH_ENV in

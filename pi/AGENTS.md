@@ -47,6 +47,9 @@ Your context window is limited, so read only what you need.
 
 - You run in a sandbox with no network access. `curl`, `wget`, `xxd`,
   `hexdump`, `sqlite3`, and `docker` are not installed. Do not try them.
+- If you have the `web_search` and `web_fetch` tools, they are the only way
+  to the web: use them to check current versions and APIs rather than guess.
+  Don't try to reach the web any other way.
 - Package installs (`npm install`, `pip install`, `cargo add`, etc.) cannot
   download anything. If a dependency is missing, tell the user instead.
 - Node and Python 3 are installed, Python with its standard library only (no

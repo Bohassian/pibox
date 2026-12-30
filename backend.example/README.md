@@ -69,6 +69,10 @@ The gateway's routes. In the example, every route is commented out; uncomment th
 - **allows only the API paths Pi needs,** so Pi can't use the rest of an upstream's API (such as telling Ollama to download a model);
 - **adds keys from pibox's `.env`:** any `NAME=value` there is available as `{env.NAME}`.
 
+**Web search** has two parts, each optional. See pibox's README, "Web search", for what each one exposes:
+- **The `searxng` route:** search. pibox starts its SearXNG container while this route is uncommented.
+- **`import doc_site <host>` lines:** the sites Pi can read pages from with `web_fetch`, one line per site, by exact host name (`docs.python.org`; `www.example.com` and `example.com` are different sites). Prefer official documentation. Sites with user-written content (GitHub, Stack Overflow, all of `readthedocs.io`) bring more text written to steer the model; list specific `readthedocs` subdomains instead.
+
 Anything else gets a 403. Every request is logged:
 
 ```bash

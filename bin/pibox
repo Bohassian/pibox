@@ -9,7 +9,8 @@
 #
 # Pi's models, MCP servers and gateway routes come from the backend dir
 # (backend/, or PIBOX_BACKEND_DIR). Model and MCP servers run on their own;
-# pibox starts only Pi and its gateway.
+# pibox starts only Pi and its gateway, plus SearXNG when the gateway has a
+# route to it (README, "Web search").
 #
 # Pi works on a copy of its config dir (pi/agent). When it exits, anything it
 # changed there is shown to you, and kept only if you say so (README, "Config
@@ -80,6 +81,7 @@ compose() {
     PIBOX_MODELS_CONFIG="$models_config" PIBOX_MCP_CONFIG="$mcp_config" \
     PIBOX_INSTRUCTIONS="$instructions" PIBOX_GATEWAY_CONFIG="$gateway_config" \
     PIBOX_TOOL_PATH="${tool_path:-}" \
+    PIBOX_WEB_SEARCH="${web_search:-}" PIBOX_DOC_SITES="${doc_sites:-}" \
     "${docker[n-1]}" compose -f "$root/docker-compose.yml" "$@"
 }
 
@@ -281,9 +283,13 @@ network="${network:-pibox-sandbox}"
 model="$(cfg PIBOX_MODEL)"
 
 # Settings from before backends were directories, and the start/stop hook,
-# which pibox no longer runs.
+# which pibox no longer runs. The last three are looked for in .env only: in
+# the environment they're the settings docker-compose.yml reads, which
+# README's "Verify the sandbox" exports for hand-run checks, and pibox sets
+# them itself for every compose command.
 for old in PIBOX_BACKEND PIBOX_MODELS_CONFIG PIBOX_MCP_CONFIG PIBOX_INSTRUCTIONS; do
-  [[ -z "$(cfg "$old")" ]] ||
+  if [[ "$old" == PIBOX_BACKEND ]]; then value="$(cfg "$old")"; else value="$(unset "$old"; cfg "$old")"; fi
+  [[ -z "$value" ]] ||
     die "$old is no longer used: set PIBOX_BACKEND_DIR to your backend's directory instead, and start its model servers yourself (README, \"Configure a backend\")"
 done
 
@@ -311,6 +317,15 @@ models_config="$(backend_file models.json "$root/pi/defaults/models.json")"
 mcp_config="$(backend_file mcp.json "$root/pi/defaults/mcp.json")"
 instructions="$(backend_file instructions.md "$root/pi/defaults/instructions.md")"
 gateway_config="$(backend_file Caddyfile "$root/gateway/Caddyfile")"
+
+# Web search (README, "Web search"): on when the gateway's Caddyfile has an
+# uncommented route to the searxng service. The doc sites Pi may read are its
+# uncommented `import doc_site <host>` lines. Pi's web extension is told
+# both; the gateway enforces them.
+web_search=""
+grep -q '^[[:space:]]*reverse_proxy[[:space:]][[:space:]]*searxng:' "$gateway_config" && web_search=1
+doc_sites="$(sed -n 's/^[[:space:]]*import[[:space:]][[:space:]]*doc_site[[:space:]][[:space:]]*\([A-Za-z0-9.-]*\).*/\1/p' "$gateway_config" |
+  paste -sd , -)"
 
 # --- The sandbox network: refuse to start unless it is closed ---------------
 "${docker[@]}" network inspect "$network" >/dev/null 2>&1 ||
@@ -382,10 +397,11 @@ done
 
 # --- When Pi exits: stop the gateway if unused, then review config changes --
 on_exit() {
-  # The last session out stops the gateway, so nothing holds your API keys or
-  # routes open between sessions.
+  # The last session out stops the gateway (and SearXNG), so nothing holds
+  # your API keys or routes open between sessions.
   if ! sessions_running; then
-    compose stop gateway >/dev/null 2>&1 || echo "pibox: couldn't stop the gateway; run: docker compose stop gateway" >&2
+    compose --profile search stop gateway searxng >/dev/null 2>&1 ||
+      echo "pibox: couldn't stop the gateway; run: docker compose --profile search stop gateway searxng" >&2
   fi
   if [[ -d "$session" ]]; then
     review "$session"
@@ -404,6 +420,16 @@ else
   compose run --rm --no-deps --entrypoint caddy gateway \
     validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 ||
     die "the gateway config is invalid ($gateway_config); see: docker compose run --rm --no-deps --entrypoint caddy gateway validate --config /etc/caddy/Caddyfile"
+  # SearXNG first, so the gateway's search route works from the start. Off
+  # when the route is commented out, even if an earlier session left it on.
+  if [[ -n "$web_search" ]]; then
+    out="$(compose --profile search up -d --force-recreate searxng 2>&1)" || {
+      echo "$out" >&2
+      die "SearXNG (web search) failed to start; comment out the searxng route in $gateway_config to start without it"
+    }
+  else
+    compose --profile search stop searxng >/dev/null 2>&1 || true
+  fi
   out="$(compose up -d --force-recreate gateway 2>&1)" || {
     echo "$out" >&2
     die "the gateway failed to start"
@@ -411,17 +437,25 @@ else
 fi
 
 # What this session can reach, so it's never a surprise. Routes are the
-# uncommented reverse_proxy lines in the gateway's Caddyfile.
+# uncommented reverse_proxy lines in the gateway's Caddyfile (the doc_site
+# snippet's own line aside: its sites are listed separately below).
 echo "pibox: backend: ${backend:-none (empty defaults: no models, tools or routes)}" >&2
-routes="$(sed -n 's/^[[:space:]]*reverse_proxy[[:space:]][[:space:]]*\([^[:space:]{]*\).*/\1/p' "$gateway_config" |
+routes="$({ grep -v '{args' "$gateway_config" || true; } |
+  sed -n 's/^[[:space:]]*reverse_proxy[[:space:]][[:space:]]*\([^[:space:]{]*\).*/\1/p' |
   paste -sd , - | sed 's/,/, /g')"
 if [[ -n "$routes" ]]; then
   echo "pibox: the gateway forwards to: $routes" >&2
   case "$routes" in
     *https://*) echo "pibox: requests to cloud providers carry the whole conversation, including files Pi has read" >&2 ;;
   esac
-else
+elif [[ -z "$doc_sites" ]]; then
   echo "pibox: the gateway forwards nowhere (no routes)" >&2
+fi
+if [[ -n "$web_search" ]]; then
+  echo "pibox: web search on: Pi's queries go to SearXNG's search engines (searxng/settings.yml)" >&2
+fi
+if [[ -n "$doc_sites" ]]; then
+  echo "pibox: Pi can read pages from: ${doc_sites//,/, }" >&2
 fi
 
 if [[ ${#hidden[@]} -gt 0 ]]; then

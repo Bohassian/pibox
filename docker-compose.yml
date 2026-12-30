@@ -16,14 +16,16 @@
 #   network: the pibox sandbox network only. It is internal: no internet, no
 #            LAN, no host. Pi reaches what's attached to it (your model and
 #            MCP servers), and the outside world only through the gateway's
-#            routes.
+#            routes. With web search on (README, "Web search"), those include
+#            search queries (via the searxng service) and reading pages from
+#            the doc sites listed in the backend's Caddyfile.
 name: pibox
 
 services:
   pi:
     build:
       context: ./pi
-    image: pibox-pi:1.8.0-1
+    image: pibox-pi:1.8.0-2
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     working_dir: ${PI_WORKDIR:-/workspace}
     stdin_open: true
@@ -52,6 +54,12 @@ services:
       # bin/pibox, empty when the project declares none) first on PATH.
       BASH_ENV: /opt/pibox/project-tools.sh
       PIBOX_TOOL_PATH: ${PIBOX_TOOL_PATH:-}
+      # Web search (README, "Web search"), set by bin/pibox from the gateway's
+      # Caddyfile: whether its search route is on, and the doc sites it lets
+      # Pi read. The web extension uses them to pick its tools and describe
+      # them; the gateway is what enforces them.
+      PIBOX_WEB_SEARCH: ${PIBOX_WEB_SEARCH:-}
+      PIBOX_DOC_SITES: ${PIBOX_DOC_SITES:-}
     tmpfs:
       - /home/pi:mode=1777
     volumes:
@@ -118,6 +126,47 @@ services:
     # Internet only: not the sandbox network, and not the gateway's.
     networks: [tools]
 
+  # SearXNG, the metasearch engine behind web search (README, "Web search").
+  # bin/pibox starts it with the gateway when the gateway's Caddyfile has a
+  # route to it, and stops it with the gateway. The profile keeps
+  # `docker compose up` from starting it.
+  #
+  # Not on the sandbox network: Pi can't reach it directly, only through the
+  # gateway, which forwards GET /search and nothing else. SearXNG has other
+  # endpoints (an image proxy, for one, fetches any URL), and Pi gets none of
+  # them. It has internet access, to query the search engines, and no keys:
+  # .env goes to the gateway only.
+  #
+  # SearXNG has no versioned releases; each image is tagged with its build
+  # date and commit. 2026.12.16-8394d4f5b (built 2026-12-16), pinned by
+  # digest (the multi-arch index). How to bump: MAINTAINING.md.
+  searxng:
+    image: searxng/searxng:2026.12.16-8394d4f5b@sha256:dd79ab04f65f3a68b5fcf5530b6fb51958b2e1e965c9e771318571e600fcd5f2
+    profiles: [search]
+    # The image's own searxng user.
+    user: "977:977"
+    read_only: true
+    # A random secret each start (searxng/settings.yml says what it's for),
+    # then the image's own entrypoint.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - SEARXNG_SECRET="$$(head -c 24 /dev/urandom | base64)" exec /usr/local/searxng/entrypoint.sh
+    environment:
+      SEARXNG_SETTINGS_PATH: /etc/pibox-searxng/settings.yml
+    # The image's config dir (its entrypoint writes a default settings file
+    # there, which the setting above makes SearXNG ignore) and its cache.
+    tmpfs:
+      - /etc/searxng:uid=977,gid=977
+      - /var/cache/searxng:uid=977,gid=977
+      - /tmp
+    volumes:
+      - ./searxng/settings.yml:/etc/pibox-searxng/settings.yml:ro
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 128
+    networks: [egress]
+
   gateway:
     build:
       context: ./gateway
@@ -159,7 +208,8 @@ networks:
   sandbox:
     external: true
     name: ${PIBOX_NETWORK:-pibox-sandbox}
-  # An ordinary network with outbound access, for the gateway only.
+  # An ordinary network with outbound access, for the gateway, and for
+  # SearXNG when web search is on.
   egress: {}
   # An ordinary network with outbound access, for the tools installer only.
   tools: {}
