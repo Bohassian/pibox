@@ -9,7 +9,9 @@
 #            ./pi/agent and asks before keeping changes), the shared
 #            ./pi/AGENTS.md at /AGENTS.md, and the backend's models.json +
 #            mcp.json + instructions (all read-only). bin/pibox adds the
-#            project's .git (read-only) and its session dir. The pibox-tools
+#            project's .git (read-only), its session dir, and an empty
+#            read-only file over each untracked secret file (README, "Hidden
+#            secret files"). The pibox-tools
 #            volume (the project's toolchains) at /opt/mise, read-only.
 #   network: the pibox sandbox network only. It is internal: no internet, no
 #            LAN, no host. Pi reaches what's attached to it (your model and

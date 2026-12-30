@@ -45,6 +45,7 @@ Your files (`.env`, `backend/`, `pi/agent/`, `pi/sessions/`) are gitignored, so 
 | | |
 |---|---|
 | **Your project** | Read-write: the folder you launch on, and nothing else. |
+| **Secret files** | Hidden. Untracked files named like secrets (`.env`, keys, credentials) look empty to Pi and it can't change them. See [Hidden secret files](#hidden-secret-files). |
 | **The project's `.git`** | Read-only. Pi can run `git diff` and `git log`, but can't commit or plant hooks. |
 | **Pi's config** | A copy of `pi/agent/`. Changes are kept only if you [approve them](#config-changes-need-your-approval) at exit. |
 | **Models, tools, routes** | What your backend lists, read-only, so Pi can't repoint itself. |
@@ -71,6 +72,32 @@ pibox . --model anthropic/claude-haiku-5-5   # extra arguments go to Pi
 - **Switch models** inside Pi with `/model`.
 - **Sessions** are kept per project in `pi/sessions/`, so `/resume` shows only that project's.
 - **pibox refuses to run on** `/`, `/home`, `/Users`, your home dir, a path containing `:`, and any folder that overlaps the pibox checkout or your backend.
+
+## Hidden secret files
+
+At launch, pibox looks for files and folders in the project whose names look like secrets. If git doesn't track one, pibox puts an empty, read-only file or folder over it inside the sandbox. The launch output lists every one it hid. Your real files on the host don't change, and the project's own commands still see them when you run them outside pibox.
+
+**What gets hidden** (names match without regard to case):
+
+| | |
+|---|---|
+| **Files** | `.env`, `.env.*`, `*.env`, `.envrc`, `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `credentials.json`, `service-account*.json`, `*.tfvars`, `*.tfstate`, `*.tfstate.*` |
+| **Folders** | `.aws`, `.ssh`, `.gnupg`, `.docker`, `secrets`, `.secrets` |
+
+**Add your own** in `.env`, separated by spaces. A trailing `/` means a folder. Patterns match names, not paths.
+```bash
+PIBOX_HIDE="*.secret local-config.yml vault/"
+```
+
+**Inside the sandbox,** a hidden file reads as empty. Pi can't write to it, move it or delete it, and a link to it reads as empty too. Pi is told that these files are hidden on purpose.
+
+**What it doesn't cover:**
+- **Files git tracks stay visible.** They're in the history, which Pi can read with `git log` and `git show`. If you've ever committed a secret, it's there whether or not the file still exists. A folder such as `secrets/` that git partly tracks has only its untracked files hidden.
+- **Only files there at launch are hidden.** A `.env` you create while Pi runs is visible to it until the next launch.
+- **Names, not contents.** A secret in a file whose name isn't on the list, such as `config/local.yml`, stays visible. Add it to `PIBOX_HIDE`.
+- **Dependency folders aren't searched:** `node_modules`, `.venv`, `venv`, `site-packages`. Packages ship test keys and CA bundles there, and hiding them would break builds.
+- **Symlinks aren't hidden, but they can't reach the host.** In the sandbox a link resolves inside the container: a link to a host path such as `~/.aws` points to nothing, and a link to another project file shows that file, unless it's hidden too.
+- **Commands that need a hidden file fail in the sandbox.** For example, tests that load `.env` at startup. There's no network to use the secrets on anyway, so give those commands test values, or run them outside pibox.
 
 Pi reads instructions from three `AGENTS.md` files, in order:
 
